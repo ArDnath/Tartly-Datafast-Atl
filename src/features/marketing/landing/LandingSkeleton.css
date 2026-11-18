@@ -1,0 +1,82 @@
+/* ------------------------------------------------------------------------- */
+/* Skeleton loading state                                                    */
+/* ------------------------------------------------------------------------- */
+
+.lp-skeleton-root {
+  position: relative;
+  min-height: 100vh;
+  overflow-x: clip;
+  background: #fffbeb;
+  color: #171717;
+  font-family: var(--font-sans);
+}
+
+.lp-skeleton-root .lp-skeleton-glow {
+  box-shadow:
+    0 20px 48px -12px rgba(23, 23, 23, 0.07),
+    0 0 32px -8px rgba(255, 79, 0, 0.08);
+}
+
+.lp-skeleton-root .lp-skeleton {
+  position: relative;
+  overflow: hidden;
+  border-radius: 6px;
+  background-color: #f5eeda;
+}
+
+.lp-skeleton-root .lp-skeleton-shimmer {
+  background: linear-gradient(90deg, #f5eeda 0%, #fffdf6 50%, #f5eeda 100%);
+  background-size: 200% 100%;
+  animation: lp-shimmer 1.8s infinite ease-in-out;
+}
+
+@keyframes lp-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+/*
+ * The first-load cover is server-rendered over the real page and removed by
+ * LandingBootSkeleton once the document has loaded. The delayed animation is
+ * the no-JS safety net: if the client bundle never runs, the cover fades out
+ * instead of trapping the visitor. Keep the delay comfortably above a normal
+ * cold load so the cover never flickers on a fast connection.
+ */
+.lp-skeleton-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  overflow: hidden;
+  background: #fffbeb;
+  opacity: 1;
+  transition: opacity 320ms cubic-bezier(0.16, 1, 0.3, 1);
+  animation: lp-skeleton-safety 1ms linear 4s forwards;
+}
+
+.lp-skeleton-overlay[data-leaving="true"] {
+  opacity: 0;
+  pointer-events: none;
+}
+
+@keyframes lp-skeleton-safety {
+  to {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lp-skeleton-root .lp-skeleton-shimmer {
+    animation: none;
+    background: #f5eeda;
+  }
+
+  .lp-skeleton-overlay {
+    transition: none;
+  }
+}
