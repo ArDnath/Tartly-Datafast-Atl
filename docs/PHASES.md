@@ -7,7 +7,7 @@
   `.github/rulesets/main-protection.json`)
 - **Upstream:** <https://github.com/talivia-group/talivia> (MIT, `upstream`),
   forked locally at `/home/ariyaman/Dev/fight/efforts/revenuelens`
-- **Last updated:** 2026-11-16
+- **Last updated:** 2026-11-18
 - **Current phase:** production-readiness phase **PR-0** in
   [`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md). All product phases
   0–12 are implemented and deployed; the remaining work is release gates R1–R7.
@@ -45,6 +45,17 @@
 
 Append-only. Newest first. Every entry states what was proven, what remains
 **UNVERIFIED**, and what was **N/A**. Do not edit old entries; add a new one.
+
+## 2026-11-18 — Minimal landing feature grid
+
+- Replaced the feature cards' growing orange base line, hover lift, and framed
+  icon/number row with open columns, quiet dividers, and unframed muted icons.
+  Feature copy and the landing palette stay the same.
+- **Proof:** the section source now has no feature-card hover treatment or
+  growing rule. **UNVERIFIED:** rendered desktop/mobile appearance; no browser
+  review was run in this session.
+- **N/A:** no API, database, tenant-isolation, or deployment changes; release
+  gates are unchanged.
 
 ## 2026-11-17 — Billing 503 incident: provider errors were blind-caught and misreported
 
