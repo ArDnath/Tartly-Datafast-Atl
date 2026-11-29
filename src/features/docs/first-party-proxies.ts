@@ -6,6 +6,8 @@
  * the template text itself and are covered by install-guides tests.
  */
 
+import { BRAND } from '@/lib/brand';
+
 export const NEXTJS_FIRST_PARTY_PROXY = `// app/%5Ftartly/[...path]/route.ts
 // Next.js treats folders that start with "_" as private and excludes them
 // from routing. The %5F prefix is the URL-encoded underscore, so this handler
@@ -15,7 +17,8 @@ import type { NextRequest } from 'next/server';
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
-const TARTLY_ORIGIN = 'https://tartly.in';
+// Production origin. Do not replace this with a localhost or dev URL; that makes every proxied request return 502.
+const TARTLY_ORIGIN = '${BRAND.url}';
 const ALLOWED_GET = new Set(['script.js', 'recorder.js']);
 const ALLOWED_POST = new Set(['api/send', 'api/batch', 'api/record', 'api/heartbeat']);
 const BODY_LIMITS: Record<string, number> = {
@@ -119,7 +122,8 @@ export async function POST(
 
 export const VERCEL_FIRST_PARTY_PROXY = `import type { IncomingMessage, ServerResponse } from 'node:http';
 
-const TARTLY_ORIGIN = 'https://tartly.in';
+// Production origin. Do not replace this with a localhost or dev URL; that makes every proxied request return 502.
+const TARTLY_ORIGIN = '${BRAND.url}';
 const ALLOWED_GET = new Set(['script.js', 'recorder.js']);
 const ALLOWED_POST = new Set(['api/send', 'api/batch', 'api/record', 'api/heartbeat']);
 const BODY_LIMITS: Record<string, number> = {
@@ -255,7 +259,8 @@ export const VERCEL_FIRST_PARTY_REWRITE = `{
 }
 `;
 
-export const NETLIFY_FIRST_PARTY_PROXY = `const TARTLY_ORIGIN = 'https://tartly.in';
+export const NETLIFY_FIRST_PARTY_PROXY = `// Production origin. Do not replace this with a localhost or dev URL; that makes every proxied request return 502.
+const TARTLY_ORIGIN = '${BRAND.url}';
 const ALLOWED_GET = new Set(['script.js', 'recorder.js']);
 const ALLOWED_POST = new Set(['api/send', 'api/batch', 'api/record', 'api/heartbeat']);
 const BODY_LIMITS: Record<string, number> = {
@@ -339,7 +344,8 @@ export default async function handler(request: Request): Promise<Response> {
 }
 `;
 
-export const CLOUDFLARE_FIRST_PARTY_PROXY = `const TARTLY_ORIGIN = 'https://tartly.in';
+export const CLOUDFLARE_FIRST_PARTY_PROXY = `// Production origin. Do not replace this with a localhost or dev URL; that makes every proxied request return 502.
+const TARTLY_ORIGIN = '${BRAND.url}';
 const ALLOWED_GET = new Set(['script.js', 'recorder.js']);
 const ALLOWED_POST = new Set(['api/send', 'api/batch', 'api/record', 'api/heartbeat']);
 const BODY_LIMITS: Record<string, number> = {

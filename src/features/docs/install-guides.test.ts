@@ -218,7 +218,7 @@ test('every guide names the file a customer edits', () => {
   }
 });
 
-test('agent prompt includes the exact snippet, file, and CSP guardrail', () => {
+test('agent prompt delegates to the universal framework-aware brief', () => {
   const guide = getInstallGuide('nextjs');
 
   if (!guide) {
@@ -230,21 +230,21 @@ test('agent prompt includes the exact snippet, file, and CSP guardrail', () => {
     context,
     websiteUrl: 'https://example.com',
     detectedHost: 'Next.js',
+    detectedHostId: 'nextjs',
   });
 
-  expect(prompt).toContain('# Install Tartly analytics');
+  expect(prompt).toContain('# Install Tartly analytics in this repository');
   expect(prompt).toContain('https://example.com');
   expect(prompt).toContain(context.websiteId);
-  expect(prompt).toContain(guide.filePath);
+  expect(prompt).toContain('app/%5Ftartly/[...path]/route.ts');
   expect(prompt).toContain('Do not remove, weaken, or disable any Content-Security-Policy');
-  expect(prompt).toContain('website ID');
   expect(prompt).toContain('https://analytics.example.com/script.js');
-  expect(prompt).toContain('Do not place the script in <head>');
+  expect(prompt).toContain('window.talivia');
   expect(prompt).toContain('Check now');
   expect(prompt).not.toContain('{{');
 });
 
-test('first-party agent prompt includes every proxy file and no Tartly origin', () => {
+test('first-party agent prompt carries the proxy and the CSP guardrail', () => {
   const guide = getInstallGuide('nextjs-first-party');
 
   if (!guide) {
@@ -256,12 +256,13 @@ test('first-party agent prompt includes every proxy file and no Tartly origin', 
     context: { ...context, mode: 'first-party' },
     websiteUrl: 'https://example.com',
     detectedHost: 'Next.js',
+    detectedHostId: 'nextjs',
     policy: { scriptBlocked: true, suggestedHeaders: ["script-src 'self' https://tartly.in"] },
   });
 
-  expect(prompt).toContain('first-party proxy');
+  expect(prompt).toContain('first-party');
   expect(prompt).toContain('app/%5Ftartly/[...path]/route.ts');
   expect(prompt).toContain('src="/_tartly/script.js"');
-  expect(prompt).toContain('Do not apply that header change yourself');
+  expect(prompt).toContain('Do not apply it yourself');
   expect(prompt).not.toContain('https://tartly.in/script.js');
 });

@@ -1,11 +1,11 @@
 import type { MetadataRoute } from 'next';
-import { BRAND } from '@/lib/brand';
-import { REVENUE_GUIDES } from '@/features/docs/content';
+import { DOCS_PAGES, docsHref } from '@/features/docs/registry';
 import { ALTERNATIVES } from '@/features/marketing/alternatives/alternatives-content';
+import { BRAND } from '@/lib/brand';
 
 export default function sitemap(): MetadataRoute.Sitemap {
   const now = new Date();
-  const staticRoutes = ['', '/pricing', '/docs', '/docs/install', '/legal', '/alternatives'];
+  const staticRoutes = ['', '/pricing', '/docs', '/legal', '/alternatives'];
 
   return [
     ...staticRoutes.map(route => ({
@@ -20,8 +20,8 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: 'monthly' as const,
       priority: 0.6,
     })),
-    ...REVENUE_GUIDES.map(guide => ({
-      url: `${BRAND.url}/docs/revenue-guides/${guide.slug}`,
+    ...DOCS_PAGES.map(page => ({
+      url: `${BRAND.url}${docsHref(page.slug)}`,
       lastModified: now,
       changeFrequency: 'monthly' as const,
       priority: 0.6,
