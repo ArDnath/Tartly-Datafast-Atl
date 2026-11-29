@@ -1,4 +1,18 @@
 import { BRAND } from '@/lib/brand';
+import { formatUsd, PLANS, SETUP_MEMBERS, SETUP_WEBSITES } from '@/lib/plans';
+
+const PLAN_NAMES = PLANS.map(plan => plan.name);
+const PLAN_PRICES = PLANS.map(plan => `${plan.name} ${formatUsd(plan.priceCents)}`).join(', ');
+const ANALYTICS_RETENTION = [...new Set(PLANS.map(plan => `${plan.retentionDays} days`))].join(
+  ' and ',
+);
+const REPLAY_RETENTION = [
+  ...new Set(
+    PLANS.filter(plan => plan.replaySessionsPerMonth > 0).map(
+      plan => `${plan.replayRetentionDays}-day`,
+    ),
+  ),
+].join(' and ');
 
 export type LegalSlug =
   | 'privacy'
@@ -28,7 +42,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
     slug: 'privacy',
     title: 'Privacy policy',
     summary: 'What the product collects, why it collects it, and how long it keeps it.',
-    updated: '2026-11-06',
+    updated: '2026-11-29',
     sections: [
       {
         heading: 'Who we are',
@@ -62,7 +76,7 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
       {
         heading: 'Retention',
         body: [
-          'Analytics retention follows the paid plan: 90 days on Starter and 180 days on Pro. Session replay has its own shorter retention window and is removed when a plan does not include replay.',
+          `Analytics retention follows the purchased lifetime plan (${ANALYTICS_RETENTION}). Session replay is included only where the plan grants it; replay payloads use ${REPLAY_RETENTION || 'no'} retention and are removed when a plan does not include replay.`,
           'Account, billing, invoice, usage, and audit records are kept while the account is active and for as long as needed to meet legal and accounting obligations. Deleting an account soft-deletes owned workspaces and revokes sessions; the tenant-scoped retention job then purges analytics payloads for the closed website/workspace while keeping durable billing and audit records.',
         ],
       },
@@ -84,15 +98,15 @@ export const LEGAL_DOCUMENTS: LegalDocument[] = [
   {
     slug: 'terms',
     title: 'Terms of service',
-    summary: `The commercial terms for a paid ${BRAND.name} subscription.`,
-    updated: '2026-11-06',
+    summary: `The commercial terms for a ${BRAND.name} lifetime purchase.`,
+    updated: '2026-11-29',
     sections: [
       {
         heading: 'Plans and billing',
         body: [
-          `${BRAND.name} has two paid plans: Starter and Pro. There is no free tier and no free trial. Prices and limits are shown on the pricing page and are read from the same config the product enforces.`,
-          'A workspace can create its first website before checkout, but billable ingestion requires an active paid subscription. Without one, dashboards and reports stay readable and nothing is deleted.',
-          'Subscriptions renew automatically until cancelled. Cancelling schedules the subscription to end at the current paid period; access continues until that date. Taxes and payment-provider fees are handled by the billing provider.',
+          `${BRAND.name} has ${PLANS.length} one-time lifetime plans: ${PLAN_NAMES.join(', ')}. There is no free tier, no trial, and no monthly plan fee. Prices (${PLAN_PRICES}) and limits are shown on the pricing page and are read from the same config the product enforces. Monthly capacity add-ons are sold separately; their proposed prices are labelled UNVERIFIED until measured infrastructure cost is recorded. Forward tier upgrades are one-time difference purchases.`,
+          `A workspace can finish setup with ${SETUP_WEBSITES} website and ${SETUP_MEMBERS} member before checkout, but billable ingestion requires a confirmed lifetime payment. Without one, dashboards and reports stay readable and nothing is deleted.`,
+          'Lifetime plans are one-time purchases. They do not renew and have no cancellation period. Monthly capacity add-ons renew until cancelled; capacity stays active until the current add-on period ends. Taxes and payment-provider fees are handled by the billing provider.',
         ],
       },
       {

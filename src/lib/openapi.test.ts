@@ -28,11 +28,16 @@ describe('OpenAPI contract', () => {
       '/api/billing/checkout:',
       '/api/billing/portal:',
       '/api/billing/cancel:',
-      '/api/billing/change-plan:',
       '/api/billing/webhook/dodo:',
     ]) {
       expect(spec).toContain(path);
     }
+  });
+
+  test('does not document the retired monthly change-plan endpoint', () => {
+    expect(spec).not.toContain('/api/billing/change-plan:');
+    expect(spec).toContain('BillingPurchaseUpgrade:');
+    expect(spec).toContain('BillingPurchaseAddOn:');
   });
 
   test('uses one schemas block and references the shared Error schema', () => {

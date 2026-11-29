@@ -1,22 +1,22 @@
 import { isbot } from 'isbot';
 import { z } from 'zod';
 import { parseCollectorCacheToken } from '@/features/analytics/lib/collector-cache';
-import { isTrackerOriginAllowed } from '@/features/analytics/lib/tracker-origin';
-import { secret } from '@/lib/crypto';
 import { getClientInfo, hasBlockedIp } from '@/features/analytics/lib/detect';
-import { getWorkspaceEntitlements } from '@/lib/entitlements';
-import redis from '@/lib/redis';
-import { planHasFeature } from '@/lib/plans';
-import { logger } from '@/lib/logger';
-import { parseRequest } from '@/lib/request';
-import { hashRateLimitSubject, rateLimitKey } from '@/lib/rate-limit';
-import { badRequest, forbidden, json, serverError, tooManyRequests } from '@/lib/response';
-import { releaseReplaySession, reserveReplaySession } from '@/lib/usage';
-import { getWebsite } from '@/queries/prisma';
+import { isTrackerOriginAllowed } from '@/features/analytics/lib/tracker-origin';
 import {
   countReplayChunks,
   saveRecording,
 } from '@/features/analytics/server/queries/sql/replays/saveRecording';
+import { secret } from '@/lib/crypto';
+import { getWorkspaceEntitlements } from '@/lib/entitlements';
+import { logger } from '@/lib/logger';
+import { planHasFeature } from '@/lib/plans';
+import { hashRateLimitSubject, rateLimitKey } from '@/lib/rate-limit';
+import redis from '@/lib/redis';
+import { parseRequest } from '@/lib/request';
+import { badRequest, forbidden, json, serverError, tooManyRequests } from '@/lib/response';
+import { releaseReplaySession, reserveReplaySession } from '@/lib/usage';
+import { getWebsite } from '@/queries/prisma';
 
 const schema = z.object({
   type: z.literal('record'),
@@ -106,7 +106,7 @@ export async function POST(request: Request) {
     }
 
     // Replay is a plan entitlement and is metered per session, separately
-    // from billable events. Starter has no replay entitlement.
+    // from billable events. The Solo lifetime plan has no replay entitlement.
     if (!website.workspaceId) {
       return json({ ok: false, reason: 'workspace_required' });
     }

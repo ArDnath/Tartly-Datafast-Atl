@@ -1,7 +1,11 @@
-import type { WorkspaceBillingAccess } from '@/features/billing/lib/access';
-import { getBillingConfig } from '@/features/billing/server/provider';
+import type {
+  BillingAddOnAccess,
+  BillingProductAvailability,
+  WorkspaceBillingAccess,
+} from '@/features/billing/lib/access';
+import { getBillingConfig, type BillingProduct } from '@/features/billing/server/provider';
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
-import { isPlanId } from '@/lib/plans';
+import { isAddOnId, isPlanId } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 
 /**
@@ -9,6 +13,46 @@ import prisma from '@/lib/prisma';
  * activates a plan and never trusts a redirect. The provider webhook remains
  * the only writer of paid state.
  */
+
+function toAvailability(product: BillingProduct): BillingProductAvailability {
+  if (product.kind === 'plan') {
+    return { kind: 'plan', planId: product.planId };
+  }
+
+  if (product.kind === 'upgrade') {
+    return {
+      kind: 'upgrade',
+      fromPlanId: product.fromPlanId,
+      toPlanId: product.toPlanId,
+    };
+  }
+
+  return { kind: 'addon', addOnId: product.addOnId };
+}
+
+function toAddOnAccess(addOn: {
+  addOnId: string;
+  status: string;
+  amountCents: number;
+  currency: string;
+  purchasedAt: Date;
+  cancelledAt: Date | null;
+}): BillingAddOnAccess | null {
+  if (!isAddOnId(addOn.addOnId)) {
+    return null;
+  }
+
+  return {
+    addOnId: addOn.addOnId,
+    status: addOn.status === 'cancelled' ? 'cancelled' : 'active',
+    active: addOn.status === 'active',
+    amountCents: addOn.amountCents,
+    currency: addOn.currency,
+    purchasedAt: addOn.purchasedAt.toISOString(),
+    cancelledAt: addOn.cancelledAt?.toISOString() ?? null,
+  };
+}
+
 export async function getWorkspaceBillingAccess(
   workspaceId: string,
   now: Date = new Date(),
@@ -23,12 +67,23 @@ export async function getWorkspaceBillingAccess(
         select: {
           planId: true,
           interval: true,
-          trafficTierIndex: true,
           lifecycleStatus: true,
           cancelAtPeriodEnd: true,
           currentPeriodEnd: true,
           paymentConfirmedAt: true,
           pastDueEndsAt: true,
+        },
+      },
+      addOns: {
+        where: { status: 'active' },
+        orderBy: { purchasedAt: 'desc' },
+        select: {
+          addOnId: true,
+          status: true,
+          amountCents: true,
+          currency: true,
+          purchasedAt: true,
+          cancelledAt: true,
         },
       },
     },
@@ -54,11 +109,10 @@ export async function getWorkspaceBillingAccess(
       )
     : false;
   const config = getBillingConfig();
-  const planId = subscription?.planId ?? workspace.planId;
 
   return {
     workspaceId: workspace.id,
-    planId,
+    planId: subscription?.planId ?? workspace.planId,
     subscriptionStatus: subscription?.lifecycleStatus ?? workspace.subscriptionStatus,
     configured: Boolean(config),
     paid,
@@ -67,18 +121,15 @@ export async function getWorkspaceBillingAccess(
       subscription && isPlanId(subscription.planId)
         ? {
             planId: subscription.planId,
-            interval: subscription.interval === 'annual' ? 'annual' : 'monthly',
-            trafficTierIndex: subscription.trafficTierIndex,
+            interval: subscription.interval === 'monthly' ? 'monthly' : 'lifetime',
             lifecycleStatus: subscription.lifecycleStatus,
             currentPeriodEnd: subscription.currentPeriodEnd?.toISOString() ?? null,
             cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
           }
         : null,
-    availableProducts:
-      config?.products.map(product => ({
-        planId: product.planId,
-        interval: product.interval,
-        ...(product.tierIndex === undefined ? {} : { tierIndex: product.tierIndex }),
-      })) ?? [],
+    addOns: workspace.addOns
+      .map(toAddOnAccess)
+      .filter((addOn): addOn is BillingAddOnAccess => addOn !== null),
+    availableProducts: config?.products.map(toAvailability) ?? [],
   };
 }

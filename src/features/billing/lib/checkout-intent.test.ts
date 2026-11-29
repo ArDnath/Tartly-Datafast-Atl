@@ -1,31 +1,49 @@
 import { expect, test } from 'vitest';
 import { buildCheckoutPath, parseCheckoutIntent } from './checkout-intent';
 
-test('parses and rebuilds a pricing-card checkout intent', () => {
+test('parses and rebuilds a lifetime pricing-card checkout intent', () => {
+  const intent = parseCheckoutIntent({ plan: 'agency' });
+
+  expect(intent).toEqual({ planId: 'agency' });
+  expect(buildCheckoutPath(intent)).toBe('/checkout?plan=agency');
+});
+
+test('falls back to Solo for an invalid plan and ignores legacy tier parameters', () => {
+  expect(parseCheckoutIntent({ plan: 'pro', interval: 'annual', tier: '99' })).toEqual({
+    planId: 'solo',
+  });
+  expect(parseCheckoutIntent()).toEqual({ planId: 'solo' });
+});
+
+test('preserves a paid tier upgrade through login and onboarding redirects', () => {
   const intent = parseCheckoutIntent({
-    plan: 'pro',
-    interval: 'annual',
-    tier: '5',
+    kind: 'upgrade',
+    fromPlanId: 'solo',
+    toPlanId: 'agency',
+    plan: 'agency',
   });
 
-  expect(intent).toEqual({ planId: 'pro', interval: 'annual', tierIndex: 5 });
-  expect(buildCheckoutPath(intent)).toBe('/checkout?plan=pro&interval=annual&tier=5');
+  expect(intent).toEqual({
+    planId: 'agency',
+    purchase: { kind: 'upgrade', fromPlanId: 'solo', toPlanId: 'agency' },
+  });
+  expect(buildCheckoutPath(intent)).toBe(
+    '/checkout?kind=upgrade&fromPlanId=solo&toPlanId=agency&plan=agency',
+  );
 });
 
-test('falls back to the Starter monthly default for invalid values', () => {
-  expect(parseCheckoutIntent({ plan: 'free', interval: 'weekly', tier: 'nope' })).toEqual({
-    planId: 'starter',
-    interval: 'monthly',
-    tierIndex: 3,
+test('preserves an add-on purchase through login and onboarding redirects', () => {
+  const intent = parseCheckoutIntent({ kind: 'addon', addOnId: 'replays_250' });
+
+  expect(intent).toEqual({
+    planId: 'solo',
+    purchase: { kind: 'addon', addOnId: 'replays_250' },
   });
-  expect(parseCheckoutIntent()).toEqual({
-    planId: 'starter',
-    interval: 'monthly',
-    tierIndex: 3,
-  });
+  expect(buildCheckoutPath(intent)).toBe('/checkout?kind=addon&addOnId=replays_250');
 });
 
-test('clamps an out-of-range tier to the nearest real price', () => {
-  expect(parseCheckoutIntent({ tier: '99' }).tierIndex).toBe(7);
-  expect(parseCheckoutIntent({ tier: '-2' }).tierIndex).toBe(0);
+test('refuses a downgrade encoded as an upgrade', () => {
+  expect(parseCheckoutIntent({ kind: 'upgrade', fromPlanId: 'agency', toPlanId: 'solo' })).toEqual({
+    planId: 'solo',
+  });
 });

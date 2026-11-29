@@ -1,7 +1,7 @@
 import { act, fireEvent, renderHook } from '@testing-library/react';
 import { describe, expect, test, vi } from 'vitest';
-import { useCountUp } from '../process/useCountUp';
 import { render, screen, within } from '@/test/render';
+import { useCountUp } from '../process/useCountUp';
 import { BuildProcess } from './BuildProcess';
 
 function processRegion() {

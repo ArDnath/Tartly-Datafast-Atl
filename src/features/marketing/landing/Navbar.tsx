@@ -3,7 +3,6 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
 import {
-  OpenBook as BookOpenIcon,
   DollarCircle as CircleDollarSignIcon,
   MultiplePages as LayersIcon,
   Menu as MenuIcon,
@@ -20,18 +19,27 @@ const NAV_LINKS = [
   { name: 'Features', href: '/#features', icon: LayersIcon },
   { name: 'Process', href: '/#process', icon: RouteIcon },
   { name: 'Pricing', href: '/#pricing', icon: CircleDollarSignIcon },
-  { name: 'Docs', href: '/docs', icon: BookOpenIcon },
 ];
 
-export function Navbar() {
+/**
+ * `onLandingPage` is false on standalone marketing routes such as /pricing,
+ * where the section anchors would bounce and the brand must navigate home
+ * instead of scrolling the (missing) hero into view.
+ */
+export function Navbar({ onLandingPage = true }: { onLandingPage?: boolean }) {
   const [isOpen, setIsOpen] = useState(false);
   const [showNavbar, setShowNavbar] = useState(true);
   const [atTop, setAtTop] = useState(true);
   const menuButtonRef = useRef<HTMLButtonElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
+  const navLinks = NAV_LINKS.map(link =>
+    !onLandingPage && link.name === 'Pricing' ? { ...link, href: '/pricing' } : link,
+  );
 
   const handleBrandClick = (event: React.MouseEvent<HTMLAnchorElement>) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+    // On the landing page the brand returns to the hero through Lenis; on any
+    // other route it must stay a plain link home.
+    if (!onLandingPage || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
       return;
     }
 
@@ -96,7 +104,7 @@ export function Navbar() {
           </Link>
 
           <div className="hidden items-center rounded-full border border-lp-line/70 bg-lp-secondary/60 p-1 md:flex">
-            {NAV_LINKS.map(link => {
+            {navLinks.map(link => {
               const Icon = link.icon;
 
               return (
@@ -148,7 +156,7 @@ export function Navbar() {
         aria-hidden={!isOpen}
         inert={!isOpen}
       >
-        {NAV_LINKS.map((link, index) => (
+        {navLinks.map((link, index) => (
           <Link
             key={link.name}
             href={link.href}
@@ -164,7 +172,7 @@ export function Navbar() {
           href="/login"
           onClick={() => setIsOpen(false)}
           className="lp-menu-item px-6 py-2.5"
-          style={{ '--menu-index': NAV_LINKS.length } as React.CSSProperties}
+          style={{ '--menu-index': navLinks.length } as React.CSSProperties}
         >
           Log in
         </Link>
@@ -173,7 +181,7 @@ export function Navbar() {
           href="/signup"
           onClick={() => setIsOpen(false)}
           className="lp-menu-item rounded-lg bg-lp-primary px-6 py-2.5 font-bold text-white"
-          style={{ '--menu-index': NAV_LINKS.length + 1 } as React.CSSProperties}
+          style={{ '--menu-index': navLinks.length + 1 } as React.CSSProperties}
         >
           Get started
         </Link>

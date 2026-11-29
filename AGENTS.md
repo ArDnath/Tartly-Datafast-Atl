@@ -26,19 +26,21 @@ Promise: connect your site, connect your payments, see which channels make
 money. Launch quickly, undercut Talivia Cloud and DataFast on price, keep a
 healthy gross margin.
 
-## Commercial model (fixed by the owner)
+## Commercial model (owner decision, 2026-11-29)
 
-There are exactly **two plans. No free tier. Do not invent a third plan.**
+Exactly **three one-time lifetime plans**: Solo **$99**, Studio **$199**, Agency
+**$399**. No free tier, no trial, no monthly or annual plan fee. Allowances are
+3 / 10 / 30 websites and 100k / 250k / 500k events per month; analytics
+retention is 90 / 180 / 180 days; replay is excluded from Solo and capped on the
+higher tiers. Agency adds consolidated multi-site reporting and team
+invitations. All authoritative values live in `src/lib/plans.ts`; no plan limit
+may be hardcoded in a component.
 
-| Plan        | Monthly       | Websites     | Positioning                                     |
-| ----------- | ------------- | ------------ | ----------------------------------------------- |
-| **Starter** | **$7.99/mo**  | **1**        | Solo founder getting their first revenue signal |
-| **Pro**     | **$14.99/mo** | **up to 20** | Indie SaaS, small team, small agency            |
-
-Annual pricing may be offered at two months free only if
-`docs/PRICING_ECONOMICS.md` proves the margin works. All plan data lives in one
-config module (`src/lib/plans.ts`); no plan limit may be hardcoded in a
-component.
+Capacity add-ons (extra events or replays per month) and tier upgrades are
+separate purchases. Add-on prices are **PROPOSED / UNVERIFIED** until measured
+infrastructure cost is recorded in `docs/PRICING_ECONOMICS.md`; live launch is
+**BLOCKED** without Dodo product IDs/credentials and that cost proof. Upgrades
+are one-time difference products, not monthly plan changes.
 
 ## Non-negotiable rules
 

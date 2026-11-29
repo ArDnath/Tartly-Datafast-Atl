@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ThreeDButton } from '@/components/evil-buttons/3d-button';
 import { Globe as GlobeIcon } from '@/components/icons';
 import { BRAND } from '@/lib/brand';
-import { formatMonthlyPrice, PLANS } from '@/lib/plans';
+import { formatUsd, PLANS } from '@/lib/plans';
 import FoldText from '../motion/FoldText';
 import { Parallax } from '../motion/Parallax';
 import RotatingText, { type RotatingTextHandle } from '../motion/RotatingText';
@@ -104,8 +104,8 @@ const foldTextProps = {
   stagger: 0.045,
   staggerFrom: 'start' as const,
   ease: 'power3.out',
-  trigger: 'mount' as const,
-  hoverRefold: true,
+  trigger: 'none' as const,
+  hoverRefold: false,
   refoldRadius: 140,
   refoldAngle: 45,
   perspective: 700,
@@ -183,7 +183,7 @@ export function HeroSection() {
   const [deleting, setDeleting] = useState(false);
   const [channelIndex, setChannelIndex] = useState(0);
   const [revenueIndex, setRevenueIndex] = useState(0);
-  const starter = PLANS[0];
+  const entryPlan = PLANS[0];
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -328,8 +328,7 @@ export function HeroSection() {
       <div className="lp-hero relative z-10 mx-auto w-full max-w-5xl px-5 sm:px-6">
         <h1
           aria-label={`See which ${SWAP_WORDS[channelIndex]} actually make ${REVENUE_WORDS[revenueIndex]}`}
-          className="lp-hero-title lp-hero-rise font-poppins"
-          style={{ animationDelay: '80ms' }}
+          className="lp-hero-title font-poppins"
         >
           <span className="lp-hero-line lp-hero-line-first">
             <FoldText text="See which" className="lp-fold-copy" {...foldTextProps} />{' '}
@@ -413,12 +412,13 @@ export function HeroSection() {
             ·
           </span>
           <span>
-            Starter from <b className="lp-hero-price">{formatMonthlyPrice(starter)}/mo</b>
+            Lifetime plans from{' '}
+            <b className="lp-hero-price">{formatUsd(entryPlan.priceCents)} once</b>
           </span>
           <span aria-hidden="true" className="lp-hero-dot">
             ·
           </span>
-          <span>Cancel anytime</span>
+          <span>No monthly plan fee</span>
         </p>
 
         <p className="sr-only">

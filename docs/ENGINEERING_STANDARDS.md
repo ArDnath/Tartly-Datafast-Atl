@@ -325,3 +325,54 @@ Rules:
   production load and production pentest are UNVERIFIED in this environment.
 - [ ] Deferred high findings are logged in `docs/PHASES.md` with scope reasons;
   each requires its own reviewed change rather than a silent skip.
+
+## 12. Feature gate record — 2026-11-29 lifetime plans and add-ons
+
+- [x] Architecture/API: changes stay in the owning billing, pricing, app-shell
+  and docs modules. Checkout and cancel contracts, OpenAPI, provider config,
+  webhook reducer and the versioned Prisma migration were updated together. No
+  new service, queue, cache or infrastructure was introduced. Pagination is
+  N/A because no collection endpoint changed.
+- [x] Validation/data: purchases use a `plan | upgrade | addon` union and must
+  match an exact configured provider product. Checkout metadata is signed and
+  amount-checked; an add-on needs a paid provider event before capacity is
+  granted. Migration backfills legacy `starter`/`pro` rows to `solo`/`studio`.
+- [x] Security/tenancy: every billing read and write is workspace-scoped and
+  role-checked. Platform Dodo billing stays separate from customer payment
+  integrations. No secret is returned to the browser or written to logs; the
+  browser contract exposes only descriptors and status. `N/A: no new customer
+  analytics integration was added in this slice.`
+- [x] Reliability/idempotency: webhook duplicate and out-of-order cases are
+  covered by tests; cancellation keeps add-on capacity to period end; lifetime
+  plans cannot be cancelled. Provider outage returns an honest unavailable
+  state and charges nothing.
+- [x] Observability/operations: existing structured billing log events and
+  deploy scripts are retained and pass 17/17 smoke checks. `N/A: no new
+  health check, alert, backup or deployment dependency was added; R6 work
+  starts separately.`
+- [x] Scale/cost: capacity is represented by one active monthly add-on per
+  type per workspace instead of new infrastructure. Add-on prices are labelled
+  PROPOSED / UNVERIFIED; R7 load and cost proof are `BLOCKED / UNVERIFIED`
+  because no deployed saturation or measured incremental cost was run.
+- [x] Tests: `pnpm gate` passed with 245 test files / 1294 tests passed (1
+  skipped each), format, lint, typecheck, docs, deploy smoke and a 78s
+  production build. Focused panel test covers the legacy payment/plan-price
+  distinction. Exact evidence is in `docs/PHASES.md`.
+- [x] Browser QA: `/pricing` desktop/mobile, `/checkout`, `/app` navigation and
+  `/app/settings/billing` were exercised. Prices, add-on status, logout and
+  upgrade destinations were verified with no page errors; screenshots are
+  recorded in `docs/PHASES.md`. `N/A: live provider checkout is not part of
+  local browser QA and stays BLOCKED.`
+- [x] History: `docs/PHASES.md` has the dated proof, caveats and next step;
+  `docs/PRODUCTION_READINESS.md` records the unresolved R4 gates.
+- [ ] R4 live checkout, portal, webhook confirmation, cancellation and add-on
+  purchase are BLOCKED on Dodo credentials, product IDs and the caller IP
+  allowlist. Human action: supply test-mode credentials/IDs or allowlist this
+  host, then run the real journey.
+- [ ] Add-on prices remain PROPOSED / UNVERIFIED. Human action: record measured
+  incremental infrastructure cost in `docs/PRICING_ECONOMICS.md` before any
+  live sale.
+- [ ] Human visual review of `/tmp/opencode/pricing-desktop.png` and
+  `/tmp/opencode/pricing-mobile.png` is UNVERIFIED because this model could
+  not inspect image content.
+- [x] A scoped local commit follows this record; no push, pull request or CI run was made.

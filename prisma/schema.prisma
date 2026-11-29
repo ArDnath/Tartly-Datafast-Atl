@@ -42,6 +42,7 @@ model Workspace {
   platformSubscription PlatformSubscription?
   billingInvoices      BillingInvoice[]
   billingChanges       BillingSubscriptionChange[]
+  addOns               WorkspaceAddOn[]
 
   @@index([ownerId])
   @@index([createdAt])
@@ -181,6 +182,33 @@ model BillingSubscriptionChange {
 
   @@index([workspaceId, createdAt])
   @@map("billing_subscription_change")
+}
+
+/// Monthly capacity add-ons owned by one lifetime workspace. One active row
+/// per add-on type; cancellation flips status instead of deleting history.
+model WorkspaceAddOn {
+  id                   String    @id() @default(uuid()) @map("workspace_addon_id") @db.Uuid
+  workspaceId          String    @map("workspace_id") @db.Uuid
+  addOnId              String    @map("add_on_id") @db.VarChar(50)
+  providerName         String    @map("provider_name") @db.VarChar(50)
+  providerSubscriptionId String? @map("provider_subscription_id") @db.VarChar(100)
+  productId            String    @map("product_id") @db.VarChar(100)
+  status               String    @default("active") @db.VarChar(20)
+  amountCents          Int       @map("amount_cents")
+  currency             String    @default("USD") @db.VarChar(10)
+  purchasedAt          DateTime  @default(now()) @map("purchased_at") @db.Timestamptz(6)
+  cancelledAt          DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  lastEventAt          DateTime  @default(now()) @map("last_event_at") @db.Timestamptz(6)
+  lastEventPriority    Int       @default(0) @map("last_event_priority")
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([workspaceId, addOnId])
+  @@index([workspaceId, status])
+  @@index([providerName, providerSubscriptionId])
+  @@map("workspace_addon")
 }
 
 /// Monthly billable usage for one workspace. The DB row is the source of

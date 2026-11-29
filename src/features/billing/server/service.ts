@@ -1,4 +1,5 @@
 import type { Prisma } from '@/generated/prisma/client';
+import type { BillingProductAvailability } from '@/features/billing/lib/access';
 import {
   type BillingConfig,
   getBillingConfig,
@@ -15,15 +16,27 @@ import {
 } from '@/lib/billing-lifecycle';
 import { sendPaymentFailedEmail } from '@/lib/email';
 import { logger } from '@/lib/logger';
-import { getPlan, getPlanOrNull, isPlanId, type PlanId } from '@/lib/plans';
+import {
+  findPlanUpgrade,
+  getAddOnOrNull,
+  getPlan,
+  getPlanOrNull,
+  isAddOnId,
+  isPlanId,
+  planRank,
+  type PlanId,
+} from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { isUniqueConstraintError } from '@/lib/prisma-error';
 
 /**
- * Platform billing state. Everything here is scoped by workspace and written
- * only from a verified provider webhook (or a provider-confirmed API call).
- * No request handler may mark a subscription active because a checkout
- * redirect said so.
+ * Platform billing state (context A). Everything here is scoped by workspace
+ * and written only from a verified provider webhook. No request handler may
+ * mark a subscription active because a checkout redirect said so.
+ *
+ * One-time payments grant lifetime plans and paid tier upgrades. Add-ons are
+ * separate monthly Dodo subscriptions. Those two flows share the webhook inbox
+ * but never write the same entitlement row.
  */
 
 export interface DodoSubscriptionSnapshot {
@@ -70,6 +83,33 @@ export interface VerifiedDodoEvent {
 
 export type DodoEventResult = 'processed' | 'duplicate' | 'ignored' | 'unmatched' | 'unsupported';
 
+type PurchaseMetadata =
+  | { kind: 'plan'; planId: PlanId }
+  | { kind: 'upgrade'; fromPlanId: PlanId; toPlanId: PlanId }
+  | { kind: 'addon'; addOnId: string };
+
+interface ExistingLifetimeSubscription {
+  providerSubscriptionId: string;
+  providerCustomerId: string;
+  planId: string;
+  productId: string | null;
+  lifecycleStatus: string;
+  paymentConfirmedAt: Date | null;
+  lastEventAt: Date;
+  lastEventPriority: number;
+}
+
+interface ExistingAddOn {
+  workspaceId: string;
+  addOnId: string;
+  providerSubscriptionId: string | null;
+  productId: string;
+  amountCents: number;
+  purchasedAt: Date;
+  lastEventAt: Date;
+  lastEventPriority: number;
+}
+
 function getString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() ? value.trim() : null;
 }
@@ -78,39 +118,53 @@ function getNumber(value: unknown): number | null {
   return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
 
-function getMetadataWorkspaceId(value: unknown): string | null {
-  if (!value || typeof value !== 'object') {
-    return null;
-  }
-
-  return getString((value as Record<string, unknown>).workspaceId);
-}
-
-function getProductPlan(
-  config: BillingConfig | null,
-  productId: string | null | undefined,
-): { planId: PlanId; interval: BillingInterval; tierIndex: number | null } | null {
-  if (!config) {
-    return null;
-  }
-
-  const product = resolveBillingProduct(config, productId);
-
-  return product
-    ? {
-        planId: product.planId,
-        interval: product.interval,
-        tierIndex: product.tierIndex ?? null,
-      }
-    : null;
-}
-
-function getMetadataTierIndex(metadata: unknown): number | null {
+function getMetadataString(metadata: unknown, key: string): string | null {
   if (!metadata || typeof metadata !== 'object') {
     return null;
   }
 
-  const value = (metadata as Record<string, unknown>).tierIndex;
+  return getString((metadata as Record<string, unknown>)[key]);
+}
+
+function getMetadataWorkspaceId(metadata: unknown): string | null {
+  return getMetadataString(metadata, 'workspaceId');
+}
+
+function getPurchaseMetadata(metadata: unknown): PurchaseMetadata | null {
+  const kind = getMetadataString(metadata, 'purchaseKind');
+
+  if (kind === 'plan') {
+    const planId = getMetadataString(metadata, 'planId');
+    return isPlanId(planId) ? { kind: 'plan', planId } : null;
+  }
+
+  if (kind === 'upgrade') {
+    const fromPlanId = getMetadataString(metadata, 'fromPlanId');
+    // `planId` was the original checkout key for the destination tier. Accept
+    // it so an upgrade session created before the rename still redeems.
+    const toPlanId =
+      getMetadataString(metadata, 'toPlanId') ?? getMetadataString(metadata, 'planId');
+
+    if (isPlanId(fromPlanId) && isPlanId(toPlanId)) {
+      return { kind: 'upgrade', fromPlanId, toPlanId };
+    }
+
+    return null;
+  }
+
+  if (kind === 'addon') {
+    const addOnId = getMetadataString(metadata, 'addOnId');
+    return addOnId ? { kind: 'addon', addOnId } : null;
+  }
+
+  return null;
+}
+
+function getMetadataTierIndex(metadata: unknown): number | null {
+  const value =
+    metadata && typeof metadata === 'object'
+      ? (metadata as Record<string, unknown>).tierIndex
+      : null;
 
   if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
     return value;
@@ -121,6 +175,43 @@ function getMetadataTierIndex(metadata: unknown): number | null {
   }
 
   return null;
+}
+
+function expectedAmountCents(purchase: PurchaseMetadata): number | null {
+  if (purchase.kind === 'plan') {
+    return getPlanOrNull(purchase.planId)?.priceCents ?? null;
+  }
+
+  if (purchase.kind === 'upgrade') {
+    return findPlanUpgrade(purchase.fromPlanId, purchase.toPlanId)?.priceCents ?? null;
+  }
+
+  return getAddOnOrNull(purchase.addOnId)?.priceCents ?? null;
+}
+
+/**
+ * A signed webhook was created from our checkout metadata, but a tampered or
+ * misconfigured price must still fail closed. Taxes can raise the total, never
+ * lower it.
+ */
+function paymentMatchesPurchase(
+  purchase: PurchaseMetadata,
+  snapshot: DodoPaymentSnapshot,
+): boolean {
+  if (snapshot.currency && snapshot.currency.toUpperCase() !== 'USD') {
+    return false;
+  }
+
+  const expected = expectedAmountCents(purchase);
+  const paid = getNumber(snapshot.total_amount);
+
+  return expected !== null && paid !== null && Math.round(paid) >= expected;
+}
+
+function findAddOnProduct(config: BillingConfig, addOnId: string) {
+  return (
+    config.products.find(product => product.kind === 'addon' && product.addOnId === addOnId) ?? null
+  );
 }
 
 async function resolveWorkspaceId({
@@ -144,6 +235,15 @@ async function resolveWorkspaceId({
     if (subscription && !subscription.workspace.deletedAt) {
       return subscription.workspaceId;
     }
+
+    const addOn = await prisma.client.workspaceAddOn.findFirst({
+      where: { providerName: 'dodo', providerSubscriptionId },
+      select: { workspaceId: true, workspace: { select: { deletedAt: true } } },
+    });
+
+    if (addOn && !addOn.workspace.deletedAt) {
+      return addOn.workspaceId;
+    }
   }
 
   if (providerCustomerId) {
@@ -161,7 +261,7 @@ async function resolveWorkspaceId({
 
   if (metadataWorkspaceId) {
     const workspace = await prisma.client.workspace.findFirst({
-      where: { id: metadataWorkspaceId, deletedAt: null },
+      where: { id: metadataWorkspaceId, deletedAt: null, suspendedAt: null },
       select: { id: true },
     });
 
@@ -250,89 +350,74 @@ function buildSubscriptionData({
   snapshot,
   eventType,
   eventAt,
-  existingPlanId,
-  existingTierIndex,
-  existingPaymentConfirmedAt,
-  paidInvoiceConfirmationAt,
+  existing,
 }: {
   config: BillingConfig | null;
   workspaceId: string;
   snapshot: DodoSubscriptionSnapshot;
   eventType: string;
   eventAt: Date;
-  existingPlanId?: string | null;
-  existingTierIndex?: number | null;
-  existingPaymentConfirmedAt?: Date | null;
-  paidInvoiceConfirmationAt?: Date | null;
-}) {
+  existing: ExistingLifetimeSubscription | null;
+}): Prisma.PlatformSubscriptionUncheckedCreateInput | null {
   const productId = getString(snapshot.product_id);
-  const productPlan = getProductPlan(config, productId);
+  const product = resolveBillingProduct(config, productId);
 
-  // A provider-issued product ID is authoritative. If it does not map to a
-  // configured price, metadata or an old local plan must not silently grant
-  // an entitlement the customer may not have bought.
-  if (productId && !productPlan) {
+  // A provider-issued product ID is authoritative. Add-on subscriptions and
+  // unknown products must never grant a platform lifetime plan.
+  if (productId && (!product || product.kind !== 'plan')) {
     return null;
   }
 
-  const metadataPlan = isPlanId(snapshot.metadata?.planId)
-    ? (snapshot.metadata?.planId as PlanId)
+  const metadataPlan = isPlanId(getMetadataString(snapshot.metadata, 'planId'))
+    ? (getMetadataString(snapshot.metadata, 'planId') as PlanId)
     : null;
-  const planId =
-    productPlan?.planId ?? metadataPlan ?? (isPlanId(existingPlanId) ? existingPlanId : null);
+  const planId = product?.kind === 'plan' ? product.planId : (metadataPlan ?? existing?.planId);
 
-  // Never guess a plan. A misconfigured product ID must fail visibly rather
-  // than silently grant Starter limits to a Pro subscription.
-  if (!planId) {
+  if (!isPlanId(planId)) {
     return null;
   }
-  const interval: BillingInterval =
-    productPlan?.interval ?? (snapshot.metadata?.interval === 'annual' ? 'annual' : 'monthly');
-  const trafficTierIndex =
-    productPlan?.tierIndex ??
-    getMetadataTierIndex(snapshot.metadata) ??
-    (typeof existingTierIndex === 'number' ? existingTierIndex : null);
+
+  const createdAt = parseProviderDate(snapshot.created_at);
   const currentPeriodStart = parseProviderDate(snapshot.previous_billing_date);
   const currentPeriodEnd = parseProviderDate(snapshot.next_billing_date);
-  const createdAt = parseProviderDate(snapshot.created_at);
   const trialPeriodDays = getNumber(snapshot.trial_period_days) ?? 0;
   const trialEnd =
     trialPeriodDays > 0 && createdAt
       ? new Date(createdAt.getTime() + trialPeriodDays * 24 * 60 * 60 * 1000)
       : null;
-  // `subscription.active` only means the mandate was authorised. The first
-  // charge is confirmed separately by `payment.succeeded`, and
-  // `subscription.renewed` always accompanies a successful charge.
-  const paymentConfirmedAt =
-    existingPaymentConfirmedAt ??
-    paidInvoiceConfirmationAt ??
-    (eventType === 'subscription.renewed' ? eventAt : null);
+  const paidInvoice = null;
+  const paymentConfirmedAt = existing?.paymentConfirmedAt ?? paidInvoice;
   const providerLifecycleStatus = mapProviderSubscriptionStatus({
     providerStatus: snapshot.status,
     eventType,
     inTrial: Boolean(trialEnd && trialEnd.getTime() > eventAt.getTime()),
   });
-  const lifecycleStatus =
-    paymentConfirmedAt || !['ACTIVE', 'TRIALING'].includes(providerLifecycleStatus)
+  // Legacy recurring rows that were paid before the migration are now lifetime
+  // entitlements. An unconfirmed snapshot stays incomplete and cannot unlock
+  // the app.
+  const confirmed = Boolean(paymentConfirmedAt);
+  const lifecycleStatus: BillingLifecycleStatus = confirmed
+    ? 'LIFETIME'
+    : providerLifecycleStatus === 'CANCELLED' || providerLifecycleStatus === 'EXPIRED'
       ? providerLifecycleStatus
       : 'INCOMPLETE';
 
   return {
     workspaceId,
-    providerName: 'dodo' as const,
+    providerName: 'dodo',
     providerSubscriptionId: snapshot.subscription_id,
     providerCustomerId: snapshot.customer.customer_id,
     planId,
     productId,
-    trafficTierIndex,
-    interval,
+    trafficTierIndex: getMetadataTierIndex(snapshot.metadata),
+    interval: 'lifetime',
     lifecycleStatus,
     providerStatus: snapshot.status,
     currency: getString(snapshot.currency) ?? 'USD',
     amountCents: Math.max(0, Math.round(getNumber(snapshot.recurring_pre_tax_amount) ?? 0)),
     currentPeriodStart,
     currentPeriodEnd,
-    cancelAtPeriodEnd: Boolean(snapshot.cancel_at_next_billing_date),
+    cancelAtPeriodEnd: false,
     canceledAt: parseProviderDate(snapshot.cancelled_at),
     endedAt: lifecycleStatus === 'CANCELLED' || lifecycleStatus === 'EXPIRED' ? eventAt : null,
     paymentConfirmedAt,
@@ -358,16 +443,19 @@ async function applySubscriptionSnapshot({
   eventType: string;
   eventAt: Date;
 }): Promise<'processed' | 'ignored' | 'unsupported'> {
-  const existing = await prisma.client.platformSubscription.findUnique({
+  const existing = (await prisma.client.platformSubscription.findUnique({
     where: { workspaceId },
     select: {
+      providerSubscriptionId: true,
+      providerCustomerId: true,
+      planId: true,
+      productId: true,
+      lifecycleStatus: true,
+      paymentConfirmedAt: true,
       lastEventAt: true,
       lastEventPriority: true,
-      planId: true,
-      trafficTierIndex: true,
-      paymentConfirmedAt: true,
     },
-  });
+  })) as ExistingLifetimeSubscription | null;
 
   if (
     existing &&
@@ -379,47 +467,18 @@ async function applySubscriptionSnapshot({
     return 'ignored';
   }
 
-  // A payment event may have been delivered before this subscription snapshot.
-  // Its paid invoice carries the same provider subscription ID, so it is valid
-  // confirmation for this snapshot without replaying the payment webhook.
-  const paidInvoice = await prisma.client.billingInvoice.findFirst({
-    where: {
-      workspaceId,
-      providerName: 'dodo',
-      providerSubscriptionId: snapshot.subscription_id,
-      status: 'paid',
-      paidAt: { not: null },
-    },
-    orderBy: { paidAt: 'desc' },
-    select: { paidAt: true },
-  });
-
   const data = buildSubscriptionData({
     config,
     workspaceId,
     snapshot,
     eventType,
     eventAt,
-    existingPlanId: existing?.planId,
-    existingTierIndex: existing?.trafficTierIndex,
-    existingPaymentConfirmedAt: existing?.paymentConfirmedAt,
-    paidInvoiceConfirmationAt: paidInvoice?.paidAt,
+    existing,
   });
 
   if (!data) {
     return 'unsupported';
   }
-
-  const hasAccess = billingSubscriptionHasAccess(
-    {
-      lifecycleStatus: data.lifecycleStatus,
-      cancelAtPeriodEnd: data.cancelAtPeriodEnd,
-      currentPeriodEnd: data.currentPeriodEnd,
-      paymentConfirmedAt: data.paymentConfirmedAt,
-      pastDueEndsAt: data.pastDueEndsAt,
-    },
-    eventAt,
-  );
 
   await prisma.client.$transaction([
     prisma.client.platformSubscription.upsert({
@@ -449,64 +508,163 @@ async function applySubscriptionSnapshot({
     }),
   ]);
 
-  if (
-    existing?.planId &&
-    existing.planId !== data.planId &&
-    hasAccess &&
-    data.lifecycleStatus === 'ACTIVE'
-  ) {
-    await prisma.client.billingSubscriptionChange.create({
-      data: {
-        workspaceId,
-        fromPlanId: existing.planId,
-        toPlanId: data.planId,
-        changeType: 'provider-sync',
-        effectiveAt: eventAt,
-      },
-    });
-  }
-
   return 'processed';
 }
 
-async function applyPaymentSnapshot({
+async function applyAddOnSnapshot({
+  config,
   workspaceId,
   snapshot,
   eventType,
   eventAt,
 }: {
+  config: BillingConfig | null;
+  workspaceId: string;
+  snapshot: DodoSubscriptionSnapshot;
+  eventType: string;
+  eventAt: Date;
+}): Promise<'processed' | 'ignored' | 'unsupported'> {
+  const product = resolveBillingProduct(config, getString(snapshot.product_id));
+
+  if (!product || product.kind !== 'addon') {
+    return 'unsupported';
+  }
+
+  const metadataAddOnId = getMetadataString(snapshot.metadata, 'addOnId');
+
+  if (metadataAddOnId && metadataAddOnId !== product.addOnId) {
+    return 'unsupported';
+  }
+
+  const [workspaceSubscription, existing, paidInvoice] = await Promise.all([
+    prisma.client.platformSubscription.findUnique({
+      where: { workspaceId },
+      select: { lifecycleStatus: true, paymentConfirmedAt: true },
+    }),
+    prisma.client.workspaceAddOn.findUnique({
+      where: {
+        workspaceId_addOnId: { workspaceId, addOnId: product.addOnId },
+      },
+      select: {
+        workspaceId: true,
+        addOnId: true,
+        providerSubscriptionId: true,
+        productId: true,
+        amountCents: true,
+        purchasedAt: true,
+        lastEventAt: true,
+        lastEventPriority: true,
+      },
+    }),
+    prisma.client.billingInvoice.findFirst({
+      where: {
+        workspaceId,
+        providerName: 'dodo',
+        providerSubscriptionId: snapshot.subscription_id,
+        status: 'paid',
+        paidAt: { not: null },
+      },
+      orderBy: { paidAt: 'desc' },
+      select: { paidAt: true },
+    }),
+  ]);
+
+  const hasLifetimePlan = billingSubscriptionHasAccess({
+    lifecycleStatus: workspaceSubscription?.lifecycleStatus,
+    paymentConfirmedAt: workspaceSubscription?.paymentConfirmedAt,
+  });
+
+  if (!hasLifetimePlan) {
+    return 'ignored';
+  }
+
+  if (
+    existing &&
+    !isNewerBillingEvent(
+      { eventAt, eventType },
+      { lastEventAt: existing.lastEventAt, lastEventPriority: existing.lastEventPriority },
+    )
+  ) {
+    return 'ignored';
+  }
+
+  const providerStatus = snapshot.status.toLowerCase();
+  const terminal =
+    eventType === 'subscription.cancelled' ||
+    eventType === 'subscription.expired' ||
+    providerStatus === 'cancelled' ||
+    providerStatus === 'expired' ||
+    providerStatus === 'failed';
+  const paid = eventType === 'subscription.renewed' || Boolean(paidInvoice);
+  const active = !terminal && paid && providerStatus !== 'paused' && providerStatus !== 'on_hold';
+
+  // `subscription.active` only authorises a mandate. Wait for the charge before
+  // granting billable capacity.
+  if (!active && !terminal) {
+    return 'ignored';
+  }
+
+  const addOn = getAddOnOrNull(product.addOnId);
+
+  if (!addOn) {
+    return 'unsupported';
+  }
+
+  const productData = {
+    workspaceId,
+    addOnId: product.addOnId,
+    providerName: 'dodo' as const,
+    providerSubscriptionId: snapshot.subscription_id,
+    productId: product.productId,
+    status: active ? 'active' : 'cancelled',
+    amountCents: Math.max(
+      0,
+      Math.round(getNumber(snapshot.recurring_pre_tax_amount) ?? addOn.priceCents),
+    ),
+    currency: getString(snapshot.currency) ?? 'USD',
+    lastEventAt: eventAt,
+    lastEventPriority: getBillingEventPriority(eventType),
+  };
+
+  await prisma.client.$transaction([
+    prisma.client.workspaceAddOn.upsert({
+      where: {
+        workspaceId_addOnId: { workspaceId, addOnId: product.addOnId },
+      },
+      create: {
+        ...productData,
+        purchasedAt: existing?.purchasedAt ?? paidInvoice?.paidAt ?? eventAt,
+        cancelledAt: active ? null : eventAt,
+      },
+      update: {
+        ...productData,
+        cancelledAt: active ? null : eventAt,
+      },
+    }),
+  ]);
+
+  return 'processed';
+}
+
+function buildInvoiceOperations({
+  workspaceId,
+  snapshot,
+  eventType,
+}: {
   workspaceId: string;
   snapshot: DodoPaymentSnapshot;
   eventType: string;
-  eventAt: Date;
-}): Promise<void> {
+}): Prisma.PrismaPromise<unknown>[] {
   const invoiceId = getString(snapshot.invoice_id) ?? getString(snapshot.payment_id);
 
   if (!invoiceId) {
-    return;
+    return [];
   }
 
-  const subscription = snapshot.subscription_id
-    ? await prisma.client.platformSubscription.findFirst({
-        where: {
-          workspaceId,
-          providerName: 'dodo',
-          providerSubscriptionId: snapshot.subscription_id,
-        },
-        select: {
-          currentPeriodStart: true,
-          currentPeriodEnd: true,
-          paymentConfirmedAt: true,
-          lifecycleStatus: true,
-          lastEventAt: true,
-          trialEnd: true,
-        },
-      })
-    : null;
-
-  const issuedAt = parseProviderDate(snapshot.created_at) ?? new Date();
   const paid = eventType === 'payment.succeeded';
-  const operations: Array<Prisma.PrismaPromise<unknown>> = [
+  const issuedAt = parseProviderDate(snapshot.created_at) ?? new Date();
+
+  return [
     prisma.client.billingInvoice.upsert({
       where: {
         providerName_providerInvoiceId: {
@@ -523,8 +681,8 @@ async function applyPaymentSnapshot({
         status: paid ? 'paid' : (getString(snapshot.status) ?? 'open'),
         currency: getString(snapshot.currency) ?? 'USD',
         amountCents: Math.max(0, Math.round(getNumber(snapshot.total_amount) ?? 0)),
-        periodStart: subscription?.currentPeriodStart ?? null,
-        periodEnd: subscription?.currentPeriodEnd ?? null,
+        periodStart: null,
+        periodEnd: null,
         issuedAt,
         paidAt: paid ? issuedAt : null,
         hostedUrl: getString(snapshot.invoice_url),
@@ -539,45 +697,238 @@ async function applyPaymentSnapshot({
       },
     }),
   ];
+}
 
-  if (paid && subscription && !subscription.paymentConfirmedAt) {
-    // Only an unpaid, unconfirmed subscription can be unlocked by the first
-    // successful charge. A later terminal snapshot must not be reopened by a
-    // delayed payment delivery.
-    const unlock =
-      subscription.lifecycleStatus === 'INCOMPLETE' &&
-      (!subscription.lastEventAt || eventAt.getTime() >= subscription.lastEventAt.getTime());
-    const trialing = unlock && subscription.trialEnd && subscription.trialEnd > eventAt;
-    const status = trialing ? 'TRIALING' : 'ACTIVE';
+async function buildPaymentEntitlementOperations({
+  workspaceId,
+  snapshot,
+  eventAt,
+  purchase,
+  config,
+}: {
+  workspaceId: string;
+  snapshot: DodoPaymentSnapshot;
+  eventAt: Date;
+  purchase: PurchaseMetadata | null;
+  config: BillingConfig | null;
+}): Promise<Prisma.PrismaPromise<unknown>[]> {
+  const operations: Prisma.PrismaPromise<unknown>[] = [];
+  const paidAt = parseProviderDate(snapshot.created_at) ?? eventAt;
+  const amountCents = Math.max(0, Math.round(getNumber(snapshot.total_amount) ?? 0));
+  const customerId = getString(snapshot.customer?.customer_id);
 
-    operations.push(
-      prisma.client.platformSubscription.update({
+  if (purchase && paymentMatchesPurchase(purchase, snapshot)) {
+    if (purchase.kind === 'plan' || purchase.kind === 'upgrade') {
+      const existing = (await prisma.client.platformSubscription.findUnique({
         where: { workspaceId },
-        data: {
-          paymentConfirmedAt: issuedAt,
-          ...(unlock ? { lifecycleStatus: status, providerStatus: 'active' } : {}),
+        select: {
+          providerSubscriptionId: true,
+          providerCustomerId: true,
+          planId: true,
+          productId: true,
+          lifecycleStatus: true,
+          paymentConfirmedAt: true,
+          lastEventAt: true,
+          lastEventPriority: true,
         },
-      }),
-    );
+      })) as ExistingLifetimeSubscription | null;
 
-    if (unlock) {
-      operations.push(
-        prisma.client.workspace.update({
-          where: { id: workspaceId },
-          data: { subscriptionStatus: status },
-        }),
-      );
+      const targetPlanId = purchase.kind === 'plan' ? purchase.planId : purchase.toPlanId;
+      const alreadyOwnsPlan =
+        existing?.lifecycleStatus === 'LIFETIME' &&
+        isPlanId(existing.planId) &&
+        planRank(existing.planId) >= planRank(targetPlanId);
+      const validUpgrade =
+        purchase.kind !== 'upgrade' ||
+        (isPlanId(existing?.planId) &&
+          existing.lifecycleStatus === 'LIFETIME' &&
+          existing.planId === purchase.fromPlanId &&
+          planRank(purchase.toPlanId) > planRank(purchase.fromPlanId));
+
+      if (!alreadyOwnsPlan && validUpgrade) {
+        const data = {
+          workspaceId,
+          providerName: 'dodo' as const,
+          providerSubscriptionId:
+            existing?.providerSubscriptionId ?? `one_time_${snapshot.payment_id}`,
+          providerCustomerId: customerId ?? existing?.providerCustomerId ?? 'unknown',
+          planId: targetPlanId,
+          productId: existing?.productId ?? null,
+          trafficTierIndex: null,
+          interval: 'lifetime' as BillingInterval,
+          lifecycleStatus: 'LIFETIME' as BillingLifecycleStatus,
+          providerStatus: 'succeeded',
+          currency: 'USD',
+          amountCents,
+          currentPeriodStart: null,
+          currentPeriodEnd: null,
+          cancelAtPeriodEnd: false,
+          canceledAt: null,
+          endedAt: null,
+          paymentConfirmedAt: paidAt,
+          pastDueEndsAt: null,
+          trialEnd: null,
+          lastEventType: 'payment.succeeded',
+          lastEventAt: eventAt,
+          lastEventPriority: getBillingEventPriority('payment.succeeded'),
+          metadata: (snapshot.metadata ?? null) as any,
+        };
+
+        operations.push(
+          prisma.client.platformSubscription.upsert({
+            where: { workspaceId },
+            create: data,
+            update: data,
+          }),
+          prisma.client.workspace.update({
+            where: { id: workspaceId },
+            data: { planId: targetPlanId, subscriptionStatus: 'LIFETIME' },
+          }),
+        );
+
+        if (purchase.kind === 'upgrade') {
+          operations.push(
+            prisma.client.billingSubscriptionChange.create({
+              data: {
+                workspaceId,
+                fromPlanId: purchase.fromPlanId,
+                toPlanId: purchase.toPlanId,
+                changeType: 'lifetime-upgrade',
+                effectiveAt: eventAt,
+              },
+            }),
+          );
+        }
+      }
+    } else if (isAddOnId(purchase.addOnId)) {
+      const product = config ? findAddOnProduct(config, purchase.addOnId) : null;
+
+      if (product) {
+        const existing = (await prisma.client.workspaceAddOn.findUnique({
+          where: {
+            workspaceId_addOnId: { workspaceId, addOnId: purchase.addOnId },
+          },
+          select: {
+            workspaceId: true,
+            addOnId: true,
+            providerSubscriptionId: true,
+            productId: true,
+            amountCents: true,
+            purchasedAt: true,
+            lastEventAt: true,
+            lastEventPriority: true,
+          },
+        })) as ExistingAddOn | null;
+
+        const eventOrder = { eventAt, eventType: 'payment.succeeded' };
+
+        if (
+          !existing ||
+          isNewerBillingEvent(eventOrder, {
+            lastEventAt: existing.lastEventAt,
+            lastEventPriority: existing.lastEventPriority,
+          })
+        ) {
+          const data = {
+            workspaceId,
+            addOnId: purchase.addOnId,
+            providerName: 'dodo' as const,
+            providerSubscriptionId: getString(snapshot.subscription_id) ?? null,
+            productId: product.productId,
+            status: 'active',
+            amountCents,
+            currency: 'USD',
+            lastEventAt: eventAt,
+            lastEventPriority: getBillingEventPriority('payment.succeeded'),
+            cancelledAt: null,
+          };
+
+          operations.push(
+            prisma.client.workspaceAddOn.upsert({
+              where: {
+                workspaceId_addOnId: { workspaceId, addOnId: purchase.addOnId },
+              },
+              create: {
+                ...data,
+                purchasedAt: existing?.purchasedAt ?? paidAt,
+              },
+              update: data,
+            }),
+          );
+        }
+      }
     }
   }
 
-  await prisma.client.$transaction(operations);
+  // A recurring payment with no lifetime purchase metadata only confirms the
+  // first charge of an already stored subscription. It never upgrades a plan.
+  if (!purchase && snapshot.subscription_id) {
+    const subscription = await prisma.client.platformSubscription.findFirst({
+      where: {
+        workspaceId,
+        providerName: 'dodo',
+        providerSubscriptionId: snapshot.subscription_id,
+      },
+      select: {
+        paymentConfirmedAt: true,
+        lifecycleStatus: true,
+        lastEventAt: true,
+      },
+    });
+
+    if (
+      subscription &&
+      !subscription.paymentConfirmedAt &&
+      subscription.lifecycleStatus !== 'LIFETIME'
+    ) {
+      const unlock =
+        subscription.lifecycleStatus === 'INCOMPLETE' &&
+        (!subscription.lastEventAt || eventAt.getTime() >= subscription.lastEventAt.getTime());
+
+      if (unlock) {
+        operations.push(
+          prisma.client.platformSubscription.update({
+            where: { workspaceId },
+            data: {
+              paymentConfirmedAt: paidAt,
+              lifecycleStatus: 'LIFETIME',
+              providerStatus: 'active',
+              interval: 'lifetime',
+            },
+          }),
+          prisma.client.workspace.update({
+            where: { id: workspaceId },
+            data: { subscriptionStatus: 'LIFETIME' },
+          }),
+        );
+      }
+    }
+  }
+
+  if (customerId) {
+    operations.push(
+      prisma.client.billingCustomer.upsert({
+        where: { workspaceId },
+        create: {
+          workspaceId,
+          providerName: 'dodo',
+          providerCustomerId: customerId,
+          email: getString(snapshot.customer?.email) ?? '',
+        },
+        update: {
+          providerCustomerId: customerId,
+          ...(getString(snapshot.customer?.email)
+            ? { email: getString(snapshot.customer?.email) }
+            : {}),
+        },
+      }),
+    );
+  }
+
+  return operations;
 }
 
-/**
- * Tell the owner that a platform charge failed. This is context A only; a
- * customer's own revenue integration is never involved. The webhook result does
- * not depend on the email: a provider outage must not cause a retry storm.
- */
+/** Tell the owner that a platform charge failed. Context B is never involved. */
 async function notifyPaymentFailure(workspaceId: string) {
   try {
     const workspace = await prisma.client.workspace.findUnique({
@@ -595,8 +946,7 @@ async function notifyPaymentFailure(workspaceId: string) {
     }
 
     const plan =
-      getPlanOrNull(workspace.platformSubscription?.planId ?? workspace.planId) ||
-      getPlan('starter');
+      getPlanOrNull(workspace.platformSubscription?.planId ?? workspace.planId) || getPlan('solo');
     const origin = (process.env.APP_URL || 'http://localhost:3000').replace(/\/$/, '');
 
     await sendPaymentFailedEmail({
@@ -614,9 +964,9 @@ async function notifyPaymentFailure(workspaceId: string) {
 }
 
 /**
- * Process one verified Dodo event. Idempotent by `webhook-id`; the subscription
- * reducer additionally rejects older snapshots so out-of-order deliveries
- * converge on the newest state.
+ * Process one verified Dodo event. Idempotent by `webhook-id`; the reducers
+ * additionally reject older snapshots so out-of-order deliveries converge on
+ * the newest state.
  */
 export async function processDodoWebhook(
   event: VerifiedDodoEvent,
@@ -629,9 +979,7 @@ export async function processDodoWebhook(
   }
 
   try {
-    const payload = event.payload as {
-      data?: DodoSubscriptionSnapshot | DodoPaymentSnapshot;
-    };
+    const payload = event.payload as { data?: DodoSubscriptionSnapshot | DodoPaymentSnapshot };
     const data = payload.data;
 
     if (!data) {
@@ -658,13 +1006,22 @@ export async function processDodoWebhook(
         return 'unmatched';
       }
 
-      const result = await applySubscriptionSnapshot({
-        config,
-        workspaceId,
-        snapshot,
-        eventType: event.type,
-        eventAt: event.timestamp,
-      });
+      const isAddOnEvent = getMetadataString(snapshot.metadata, 'purchaseKind') === 'addon';
+      const result = isAddOnEvent
+        ? await applyAddOnSnapshot({
+            config,
+            workspaceId,
+            snapshot,
+            eventType: event.type,
+            eventAt: event.timestamp,
+          })
+        : await applySubscriptionSnapshot({
+            config,
+            workspaceId,
+            snapshot,
+            eventType: event.type,
+            eventAt: event.timestamp,
+          });
 
       await finishEvent(event.id, result, workspaceId);
 
@@ -684,12 +1041,23 @@ export async function processDodoWebhook(
         return 'unmatched';
       }
 
-      await applyPaymentSnapshot({
-        workspaceId,
-        snapshot,
-        eventType: event.type,
-        eventAt: event.timestamp,
-      });
+      const paid = event.type === 'payment.succeeded';
+      const purchase = paid ? getPurchaseMetadata(snapshot.metadata) : null;
+      const operations = buildInvoiceOperations({ workspaceId, snapshot, eventType: event.type });
+
+      if (paid) {
+        operations.push(
+          ...(await buildPaymentEntitlementOperations({
+            workspaceId,
+            snapshot,
+            eventAt: event.timestamp,
+            purchase,
+            config,
+          })),
+        );
+      }
+
+      await prisma.client.$transaction(operations);
 
       if (event.type === 'payment.failed') {
         await notifyPaymentFailure(workspaceId);
@@ -720,7 +1088,6 @@ export interface WorkspaceBillingState {
   subscription: {
     planId: PlanId;
     interval: BillingInterval;
-    trafficTierIndex: number | null;
     lifecycleStatus: BillingLifecycleStatus;
     providerStatus: string;
     currency: string;
@@ -732,6 +1099,15 @@ export interface WorkspaceBillingState {
     active: boolean;
     updatedAt: string;
   } | null;
+  addOns: Array<{
+    addOnId: string;
+    status: string;
+    active: boolean;
+    amountCents: number;
+    currency: string;
+    purchasedAt: string;
+    cancelledAt: string | null;
+  }>;
   invoices: Array<{
     id: string;
     status: string;
@@ -742,16 +1118,21 @@ export interface WorkspaceBillingState {
     hostedUrl: string | null;
   }>;
   customer: { email: string } | null;
-  /** Non-secret availability so the UI does not offer a price that cannot be bought. */
-  availableProducts: Array<{ planId: PlanId; interval: BillingInterval; tierIndex?: number }>;
+  /** Non-secret availability so the UI never offers an unconfigured product. */
+  availableProducts: BillingProductAvailability[];
 }
 
 export async function getWorkspaceBillingState(
   workspaceId: string,
   now: Date = new Date(),
 ): Promise<WorkspaceBillingState> {
-  const [subscription, invoices, customer] = await Promise.all([
+  const [subscription, addOns, invoices, customer] = await Promise.all([
     prisma.client.platformSubscription.findUnique({ where: { workspaceId } }),
+    prisma.client.workspaceAddOn.findMany({
+      where: { workspaceId },
+      orderBy: { purchasedAt: 'desc' },
+      take: 24,
+    }),
     prisma.client.billingInvoice.findMany({
       where: { workspaceId },
       orderBy: { issuedAt: 'desc' },
@@ -779,9 +1160,8 @@ export async function getWorkspaceBillingState(
     provider: 'dodo',
     subscription: subscription
       ? {
-          planId: isPlanId(subscription.planId) ? subscription.planId : 'starter',
-          interval: subscription.interval === 'annual' ? 'annual' : 'monthly',
-          trafficTierIndex: subscription.trafficTierIndex,
+          planId: isPlanId(subscription.planId) ? subscription.planId : 'solo',
+          interval: subscription.interval === 'monthly' ? 'monthly' : 'lifetime',
           lifecycleStatus: subscription.lifecycleStatus as BillingLifecycleStatus,
           providerStatus: subscription.providerStatus,
           currency: subscription.currency,
@@ -803,6 +1183,15 @@ export async function getWorkspaceBillingState(
           updatedAt: subscription.updatedAt.toISOString(),
         }
       : null,
+    addOns: addOns.map(addOn => ({
+      addOnId: addOn.addOnId,
+      status: addOn.status,
+      active: addOn.status === 'active',
+      amountCents: addOn.amountCents,
+      currency: addOn.currency,
+      purchasedAt: addOn.purchasedAt.toISOString(),
+      cancelledAt: addOn.cancelledAt?.toISOString() ?? null,
+    })),
     invoices: invoices.map(invoice => ({
       id: invoice.id,
       status: invoice.status,
@@ -814,10 +1203,20 @@ export async function getWorkspaceBillingState(
     })),
     customer: customer ? { email: customer.email } : null,
     availableProducts:
-      config?.products.map(product => ({
-        planId: product.planId,
-        interval: product.interval,
-        ...(product.tierIndex === undefined ? {} : { tierIndex: product.tierIndex }),
-      })) ?? [],
+      config?.products.map(product => {
+        if (product.kind === 'plan') {
+          return { kind: 'plan', planId: product.planId };
+        }
+
+        if (product.kind === 'upgrade') {
+          return {
+            kind: 'upgrade',
+            fromPlanId: product.fromPlanId,
+            toPlanId: product.toPlanId,
+          };
+        }
+
+        return { kind: 'addon', addOnId: product.addOnId };
+      }) ?? [],
   };
 }

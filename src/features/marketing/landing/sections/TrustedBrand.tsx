@@ -1,4 +1,5 @@
 import { Reveal } from '../motion/Reveal';
+import { ScrollFloat } from '../motion/ScrollFloat';
 
 const PAYMENT_PROVIDERS = [
   { name: 'Stripe', logo: '/images/payments/stripe.svg' },
@@ -13,14 +14,14 @@ export function TrustedBrand() {
     <section aria-labelledby="payments-title" className="border-b border-lp-line bg-lp-card/60">
       <div className="mx-auto max-w-7xl px-5 py-10 sm:px-6 sm:py-12">
         <div className="flex flex-col items-center gap-6 sm:gap-7 lg:flex-row lg:justify-between">
-          <Reveal>
-            <p
-              id="payments-title"
-              className="lp-label max-w-xs text-center text-lp-fg-muted lg:text-left"
-            >
-              Connects to the payment providers you already use
-            </p>
-          </Reveal>
+          <ScrollFloat
+            as="p"
+            id="payments-title"
+            splitBy="words"
+            containerClassName="lp-label max-w-xs text-center text-lp-fg-muted lg:text-left"
+          >
+            Connects to the payment providers you already use
+          </ScrollFloat>
 
           <ul className="grid w-full max-w-3xl min-w-0 grid-cols-2 gap-px overflow-hidden rounded-lg border border-lp-line bg-lp-line sm:grid-cols-3 lg:max-w-4xl lg:grid-cols-5">
             {PAYMENT_PROVIDERS.map((provider, index) => (
@@ -55,11 +56,13 @@ export function TrustedBrand() {
           </ul>
         </div>
 
-        <Reveal delay={100}>
-          <p className="mt-4 text-center text-[11px] text-lp-fg-muted">
-            Plus a manual payment API for custom checkouts. Credentials encrypted at rest.
-          </p>
-        </Reveal>
+        <ScrollFloat
+          as="p"
+          splitBy="words"
+          containerClassName="mt-4 text-center text-[11px] text-lp-fg-muted"
+        >
+          Plus a manual payment API for custom checkouts. Credentials encrypted at rest.
+        </ScrollFloat>
       </div>
     </section>
   );

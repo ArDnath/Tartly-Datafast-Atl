@@ -1,4 +1,4 @@
-# Platform Billing — Dodo Payments (Phase 5)
+# Platform Billing — Dodo Payments (lifetime model, 2026-11-29)
 
 Tartly has **two separate payment contexts**. They must never share code,
 credentials, webhook routes, or models.
@@ -9,23 +9,42 @@ credentials, webhook routes, or models.
 | **B. Analytics integrations** | The customer's own buyers pay the customer | `src/features/payments`, `/api/payments/<provider>/[websiteId]/webhook` |
 
 The existing Dodo analytics integration is **context B**. It reads per-website
-credentials from `payment_provider_connection` and stores the customer's
+credentials from `payment_provider_connection` and measures the customer's own
 revenue. Platform billing uses environment credentials and the
-`billing_customer` / `platform_subscription` / `billing_invoice` tables. The
-two signing secrets are different and are rejected across contexts.
+`billing_customer` / `platform_subscription` / `workspace_addon` /
+`billing_invoice` tables. The two signing secrets are different and are
+rejected across contexts.
+
+## Commercial contract
+
+Three one-time lifetime plans (Solo, Studio, Agency), no free tier, no trial,
+and no monthly or annual plan fee. Prices, limits, add-ons, and tier-upgrade
+differences are defined once in `src/lib/plans.ts` and documented in
+`docs/PRICING_ECONOMICS.md`.
+
+- `POST /api/billing/checkout` takes a **discriminated purchase**:
+  `{kind:'plan',planId}`, `{kind:'upgrade',fromPlanId,toPlanId}`, or
+  `{kind:'addon',addOnId}`. Plans and upgrades are one-time products; add-ons
+  are separate monthly subscriptions.
+- Add-on prices are **PROPOSED / UNVERIFIED** until measured infrastructure
+  cost is recorded. Live launch is **BLOCKED** on cost proof plus Dodo product
+  IDs, API key, webhook secret, and the caller IP allowlist.
+- Upgrades are forward-only one-time difference products. There is no
+  `/api/billing/change-plan` route and no prorated plan change or downgrade.
+- `POST /api/billing/cancel` cancels a **monthly add-on only** at the end of its
+  period. A lifetime plan has no cancellation period.
 
 ## Provider references
 
 Fetched 2026-11-05; checkout fields re-verified against the installed
-`dodopayments` SDK on 2026-11-12:
+`dodopayments` SDK on 2026-11-12. The references describe Dodo's API; they do
+not imply live verification in this checkout.
 
 - Checkout sessions: <https://docs.dodopayments.com/api-reference/checkout-sessions/create>
 - Subscription update (cancel at next billing date): <https://docs.dodopayments.com/api-reference/subscriptions/patch-subscriptions>
-- Change plan: <https://docs.dodopayments.com/api-reference/subscriptions/change-plan>
 - Customer portal session: <https://docs.dodopayments.com/api-reference/customers/create-customer-portal-session>
 - Webhooks and Standard Webhooks verification: <https://docs.dodopayments.com/developer-resources/webhooks>
 - Subscription lifecycle and event list: <https://docs.dodopayments.com/developer-resources/subscription-integration-guide>
-- Subscription statuses: `pending`, `active`, `on_hold`, `paused`, `cancelled`, `failed`, `expired`, `past_due`.
 
 The implementation uses the installed `dodopayments` SDK for outbound calls.
 Inbound signatures are verified locally in
@@ -37,172 +56,129 @@ accepted from the analytics integration by mistake.
 | Table                         | Purpose                                                                                             |
 | ----------------------------- | --------------------------------------------------------------------------------------------------- |
 | `billing_customer`            | One provider customer per workspace.                                                                |
-| `platform_subscription`       | One provider subscription per workspace, with lifecycle, period, cancellation, and provider status. |
+| `platform_subscription`       | One confirmed lifetime entitlement per workspace (`interval='lifetime'`, `LIFETIME` state).         |
+| `workspace_addon`             | One row per active/cancelled monthly capacity add-on, keyed by `(workspace_id, add_on_id)`.         |
 | `billing_event`               | Raw webhook bookkeeping keyed by the unique `webhook-id`.                                           |
 | `billing_invoice`             | Only invoices the provider actually issued.                                                         |
-| `billing_subscription_change` | Audit trail for requested plan and traffic-tier changes.                                            |
+| `billing_subscription_change` | Audit trail for one-time tier upgrades. Legacy rows were renamed to lifetime plan IDs by migration. |
 
-Migrations: `20261105150000_platform_billing` and
-`20261112120000_platform_billing_traffic_tier` (the purchased traffic tier).
+Migration `20261129130000_lifetime_plans_and_addons` renames retired plan IDs
+in place so no tenant loses a stored entitlement, converts confirmed recurring
+rows to lifetime entitlements, and adds `workspace_addon` with workspace-scoped
+indexes.
 
-## Paywall and checkout handoff
+## Checkout handoff
 
-There is **no free trial**. A workspace is usable only with a confirmed paid
-subscription:
+1. A new workspace can finish onboarding and create its first website with the
+   setup allowance (one website, one member); ingestion and paid features stay
+   locked until payment is confirmed.
+2. A pricing card or settings action posts a purchase descriptor to
+   `/api/billing/checkout`. Signed-out visitors continue through sign-in first.
+3. Only the workspace owner can start checkout. A missing exact product is a
+   hard `400 billing-price-unavailable`, never a cheaper fallback.
+4. The owner completes payment on the hosted Dodo page. The redirect returns to
+   the app, but **nothing is activated by the redirect**: the signed webhook is
+   the only writer of paid state.
+5. `/api/billing/access` reports `requiresPayment:false` only after the provider
+   confirms payment.
+6. Plan and usage shows the lifetime entitlement, real provider invoices,
+   active add-ons, and a customer-portal link for add-on billing.
 
-1. A new workspace can finish onboarding and create its first website. The
-   setup allowance is one website and one member, so the tenant exists before
-   payment; ingestion and paid features stay locked.
-2. `/app` renders the paywall until paid access is confirmed: two glass plan
-   cards in the current light/dark theme, a monthly/yearly switch, and the same
-   traffic-tier slider as `/pricing`. The route guard is a UX guard; ingestion
-   and plan limits are also enforced server-side by entitlements.
-3. A pricing card or paywall card goes to `/checkout?plan=…&interval=…&tier=…`.
-   Signed-out visitors continue through Google. A new account finishes the
-   website onboarding first and then returns to the checkout intent.
-4. The owner completes payment on the hosted Dodo page. Dodo returns the
-   browser to `/app?checkout=success`; the app polls the read model and opens
-   only after the verified webhook writes paid access.
-5. **Plan and usage** in the account menu shows the subscription, invoices,
-   plan/tier changes, cancellation, and the Dodo customer portal.
-
-`/api/billing/checkout` creates a hosted session and returns its URL.
-**Nothing is activated by the redirect.** The provider webhook is the only
-writer of paid state.
-
-## Checkout behaviour
-
-- Dodo is asked for a paid subscription immediately. There is **no
-  provider-side trial and no platform trial**: charging starts at checkout and
-  access unlocks after the webhook confirms payment.
-- The checkout carries `workspaceId`, `planId`, `interval`, and `tierIndex` in
-  metadata. The webhook resolves the tenant from provider IDs first and uses
-  metadata only when no stored provider binding exists.
-- Every traffic tier has its own provider product. A non-default tier without
-  an exact product is refused (`billing-price-unavailable`) instead of
-  silently charging the default product. This keeps the displayed price and
-  the charged price identical.
-- `feature_flags.redirect_immediately` returns the customer to the app after
-  payment. The `trial_period_days` field is intentionally absent.
-
-## Lifecycle mapping
-
-| Dodo status / event            | Local lifecycle | Paid access                                                     |
-| ------------------------------ | --------------- | --------------------------------------------------------------- |
-| `active`                       | `ACTIVE`        | yes                                                             |
-| `active` with a provider trial | `TRIALING`      | yes (legacy/edge case; new checkouts do not request one)        |
-| `past_due`                     | `PAST_DUE`      | yes (provider grace)                                            |
-| `on_hold`, `paused`, `failed`  | `SUSPENDED`     | no                                                              |
-| `cancelled`                    | `CANCELLED`     | only until `current_period_end` when cancellation was scheduled |
-| `expired`                      | `EXPIRED`       | no                                                              |
-| `pending`                      | `INCOMPLETE`    | no                                                              |
-
-Cancel-at-period-end is a provider call plus a local flag. The subscription
-stays `ACTIVE`/`TRIALING` until the period ends, then the provider event moves
-it to a terminal state. Access is also time-bounded by `current_period_end`, so
-a missing final event cannot extend access forever.
+The checkout carries `purchaseKind` plus the plan, upgrade, or add-on IDs in
+provider metadata. Webhook resolution uses stored provider IDs first and
+metadata only when no binding exists; it never guesses a workspace.
 
 ## Idempotency and ordering
 
 - `billing_event.provider_event_id` is unique. A replayed `webhook-id` returns
   `200 {status:"duplicate"}` without applying the event twice.
-- A failed processing attempt is marked `failed`; the provider retry can
-  re-claim it.
-- Subscription snapshots are ordered by the event timestamp. Equal timestamps
-  use a fixed priority where terminal events rank above `updated`. Older
-  snapshots are recorded as `ignored` and never overwrite newer state.
+- `workspace_addon` has a unique `(workspace_id, add_on_id)` index, so repeated
+  add-on deliveries cannot double-count capacity.
+- Subscription/funding snapshots are ordered by event timestamp; older events
+  are recorded as `ignored` and never overwrite newer state.
 - An event whose tenant cannot be resolved is recorded as `unmatched` and
-  acknowledged. The handler never guesses a workspace.
-- An unknown product ID is recorded as `unsupported` rather than defaulting to
-  Starter. A misconfigured product must be visible, not silently grant limits.
+  acknowledged. An unknown product ID is `unsupported`, never a default plan.
 
 ## Configuration
 
-Required for checkout:
+Required for checkout (all environment variables; never commit values):
 
 ```
 DODO_PAYMENTS_API_KEY=
 DODO_PAYMENTS_WEBHOOK_SECRET=
 DODO_PAYMENTS_ENVIRONMENT=test_mode
-DODO_STARTER_PRODUCT_ID=
-DODO_PRO_PRODUCT_ID=
+DODO_SOLO_PRODUCT_ID=
+DODO_STUDIO_PRODUCT_ID=
+DODO_AGENCY_PRODUCT_ID=
 ```
 
-Optional annual default-tier prices (two months free):
+One-time tier-upgrade and monthly add-on products are separate optional IDs,
+computed from `src/lib/plans.ts` by `getProductEnvKeys()`:
 
 ```
-DODO_STARTER_ANNUAL_PRODUCT_ID=
-DODO_PRO_ANNUAL_PRODUCT_ID=
+DODO_SOLO_TO_STUDIO_PRODUCT_ID=
+DODO_SOLO_TO_AGENCY_PRODUCT_ID=
+DODO_STUDIO_TO_AGENCY_PRODUCT_ID=
+DODO_ADDON_EVENTS_250K_PRODUCT_ID=
+DODO_ADDON_EVENTS_500K_PRODUCT_ID=
+DODO_ADDON_EVENTS_1M_PRODUCT_ID=
+DODO_ADDON_REPLAYS_250_PRODUCT_ID=
 ```
 
-Optional exact traffic-tier products. Key format is
-`<plan>:<interval>:<tierIndex>`:
+Do not enable the add-on products in live mode until
+`docs/PRICING_ECONOMICS.md` records measured incremental cost. If API key,
+webhook secret, or any plan product is missing, billing reports "not connected"
+and checkout returns `503`; no charge is attempted.
 
-```
-DODO_PRODUCT_IDS_JSON={"starter:monthly:3":"pdt_...","pro:monthly:3":"pdt_..."}
-```
-
-If the API key, webhook secret, or either plan's monthly product is missing,
-the billing page reports that billing is not connected and checkout returns
-`503`. No charge is attempted.
+The existing `pnpm billing:setup-dodo` tooling has **not been verified** against
+lifetime products; do not run it with `--apply` in live mode until updated.
 
 ## Setting up Dodo from zero
 
 **UNVERIFIED in this environment:** no Dodo credentials or product IDs exist in
-this checkout. The code and setup tooling are complete; the owner must run the
-steps below with a real Dodo account.
+this checkout, and earlier attempts were rejected with
+`IP_ADDRESS_NOT_ALLOWED`. The code and local harness are not live-provider
+proof. The owner must:
 
-1. Create a Dodo business in **test mode**, then create an API key.
-2. Register the webhook endpoint `https://<host>/api/billing/webhook/dodo`.
-   Subscribe it to `subscription.*`, `payment.succeeded`, and `payment.failed`.
-   Copy the signing secret into `DODO_PAYMENTS_WEBHOOK_SECRET`.
-3. Put the API key, webhook secret, and `DODO_PAYMENTS_ENVIRONMENT=test_mode`
-   in the runtime environment.
-4. Run:
+1. Create a Dodo business in **test mode** and an API key whose allowlist
+   includes the deployment/caller IP (or provide an unrestricted test key).
+2. Register `https://<host>/api/billing/webhook/dodo` and subscribe it to
+   subscription, one-time payment, and add-on events. Copy the signing secret
+   into `DODO_PAYMENTS_WEBHOOK_SECRET`.
+3. Create exact one-time products from `src/lib/plans.ts`, then add and activate
+   the environment variables above. Keep every value out of the repository.
+4. Complete a test-mode checkout for each lifetime plan and forward upgrade;
+   confirm entitlement only after the signed webhook lands.
+5. Replay one webhook and confirm `billing_event` does not grow and no row
+   changes.
+6. Buy and then cancel a monthly add-on; confirm capacity remains until the
+   add-on period ends.
+7. Confirm the analytics revenue webhook
+   `/api/payments/dodo/<websiteId>/webhook` rejects the platform secret and vice
+   versa.
+8. Record the measured cost proof in `docs/PRICING_ECONOMICS.md` before
+   enabling add-ons or live-mode products.
 
-   ```bash
-   pnpm billing:setup-dodo            # dry run: prints all 32 products
-   pnpm billing:setup-dodo --apply    # creates missing products, reuses matches
-   ```
-
-   The script uses `src/lib/plans.ts`, so every slider position has a product
-   at the exact displayed amount. It prints `DODO_PRODUCT_IDS_JSON` and the
-   four default-tier environment values.
-5. Paste the printed values into the runtime environment and restart the app.
-   Do **not** commit them.
-6. Sign in as a workspace owner. Finish onboarding, then open `/app`; the
-   paywall should show. Choose a plan, complete test checkout with a Dodo test
-   card, and confirm the return to `/app?checkout=success` shows the
-   confirmation screen until the webhook lands.
-7. Replay the same webhook from the Dodo dashboard. Confirm `billing_event`
-   does not grow and the subscription is unchanged.
-8. Schedule cancellation from **Plan and usage** and confirm access remains
-   until `current_period_end`.
-9. Change plan and traffic tier from **Plan and usage**; confirm the local
-   state updates only after the provider webhook.
-10. Confirm the analytics revenue webhook
-    `/api/payments/dodo/<websiteId>/webhook` rejects the platform secret and
-    vice versa.
-11. When live mode is approved, repeat with `DODO_PAYMENTS_ENVIRONMENT=live_mode`
-    and `pnpm billing:setup-dodo --apply --yes-live`.
+No browser/live-provider verification is claimed here.
 
 ## API
 
-| Route                                  | Role        | Behaviour                                                                                             |
-| -------------------------------------- | ----------- | ----------------------------------------------------------------------------------------------------- |
-| `GET /api/billing?workspaceId=`        | VIEWER      | Plan, lifecycle, period, cancellation flag, invoices, available products. No secrets or raw payloads. |
-| `GET /api/billing/access?workspaceId=` | VIEWER      | Compact paid/paywall state for the app shell.                                                         |
-| `POST /api/billing/checkout`           | OWNER       | Creates a hosted checkout for a plan, interval, and traffic tier; returns `{url}`.                    |
-| `POST /api/billing/portal`             | OWNER       | Creates a provider customer-portal link.                                                              |
-| `POST /api/billing/cancel`             | OWNER       | Schedules cancellation at period end.                                                                 |
-| `POST /api/billing/change-plan`        | OWNER       | Requests an immediate prorated plan or tier change; local state waits for the webhook.                |
-| `POST /api/billing/webhook/dodo`       | signed only | Verifies and processes Dodo platform events.                                                          |
+| Route                                  | Role        | Behaviour                                                                                                |
+| -------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------- |
+| `GET /api/billing?workspaceId=`        | VIEWER      | Lifetime entitlement, invoices, add-ons, and available purchase descriptors. No secrets or raw payloads. |
+| `GET /api/billing/access?workspaceId=` | VIEWER      | Compact paid state plus `availableProducts` purchase descriptors for the UI.                             |
+| `POST /api/billing/checkout`           | OWNER       | Creates a hosted checkout for a plan, tier upgrade, or add-on; returns `{url, sessionId}`.               |
+| `POST /api/billing/portal`             | OWNER       | Creates a provider customer-portal link (add-on invoices).                                               |
+| `POST /api/billing/cancel`             | OWNER       | Cancels an active monthly add-on at period end; body `{workspaceId, addOnId}`.                           |
+| `POST /api/billing/webhook/dodo`       | signed only | Verifies and processes Dodo platform-billing events.                                                     |
+
+Full request and response schemas are in `openapi.yaml`.
 
 ## Deliberate non-goals
 
 - No invoice is invented before the provider issues one.
 - No plan activation from a success redirect or client-side state.
 - No reuse of the customer's analytics payment connections for charging them.
-- No provider-side trial and no platform trial. Paid access starts only after
-  the provider confirms payment.
-- No third paid plan and no hardcoded plan limit in the paywall or checkout UI.
+- No monthly or annual plan fee, no plan trial, no prorated plan changes, and
+  no fabricated cancellation of a lifetime purchase.
+- No hardcoded plan limit in the UI; all values come from `src/lib/plans.ts`.

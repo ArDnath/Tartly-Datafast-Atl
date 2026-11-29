@@ -1,10 +1,14 @@
 'use client';
 
-import { Column, Heading, Text } from '@talivia/react-zen';
 import { useQuery } from '@tanstack/react-query';
 import { useApi } from '@/components/hooks';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
-import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
+import {
+  SettingsEmpty,
+  SettingsHeader,
+  SettingsPage,
+  SettingsSection,
+} from '@/components/common/SettingsUI';
 
 interface AuditRow {
   id: string;
@@ -20,12 +24,6 @@ interface AuditResponse {
   data: AuditRow[];
   pagination: { limit: number; has_more: boolean };
 }
-
-const CARD_STYLE = {
-  background: 'var(--talivia-card-background)',
-  borderColor: 'var(--talivia-card-border)',
-  borderRadius: 20,
-} as const;
 
 function formatDate(value: string) {
   return new Intl.DateTimeFormat('en-US', {
@@ -50,64 +48,69 @@ export function AuditSettingsPage() {
 
   if (!user?.isPlatformAdmin) {
     return (
-      <SettingsPageLayout
-        activeKey="audit"
-        subtitle="Audit trail for platform operators. Workspace ownership does not grant access."
-      >
-        <Text color="muted">This page is only available to platform operators.</Text>
-      </SettingsPageLayout>
+      <SettingsPage>
+        <SettingsHeader
+          eyebrow="Platform"
+          title="Audit trail"
+          description="Audit trail for platform operators. Workspace ownership does not grant access."
+        />
+        <SettingsEmpty>This page is only available to platform operators.</SettingsEmpty>
+      </SettingsPage>
     );
   }
 
   return (
-    <SettingsPageLayout
-      activeKey="audit"
-      subtitle="Durable audit trail for billing, membership, keys, deletion, and suspension actions."
-    >
-      <Column gap="5">
-        <Column gap="1">
-          <Heading size="lg">Audit trail</Heading>
-          <Text color="muted">
-            Newest first. IP addresses, user agents, and metadata are omitted from this list; use
-            the audit row ID for a separate investigation if needed.
-          </Text>
-        </Column>
+    <SettingsPage>
+      <SettingsHeader
+        eyebrow="Platform"
+        title="Audit trail"
+        description="Durable audit trail for billing, membership, keys, deletion, and suspension actions."
+      />
 
-        {auditQuery.isLoading && <Text color="muted">Loading audit events…</Text>}
-        {auditQuery.error && (
-          <Text color="muted">
+      <SettingsSection
+        title="Recent events"
+        description="Newest first. IP addresses, user agents, and metadata are omitted from this list; use the audit row ID for a separate investigation if needed."
+      >
+        {auditQuery.isLoading ? <SettingsEmpty>Loading audit events…</SettingsEmpty> : null}
+        {auditQuery.error ? (
+          <SettingsEmpty>
             {auditQuery.error instanceof Error
               ? auditQuery.error.message
               : 'Could not load audit events.'}
-          </Text>
-        )}
+          </SettingsEmpty>
+        ) : null}
 
-        {auditQuery.data && (
-          <Column border padding="4" gap="2" style={CARD_STYLE}>
-            {auditQuery.data.data.length === 0 && (
-              <Text color="muted">No audit events have been recorded yet.</Text>
-            )}
-            {auditQuery.data.data.map(row => (
-              <Column
+        {auditQuery.data ? (
+          auditQuery.data.data.length === 0 ? (
+            <SettingsEmpty>No audit events have been recorded yet.</SettingsEmpty>
+          ) : (
+            auditQuery.data.data.map(row => (
+              <div
                 key={row.id}
-                gap="1"
-                paddingY="3"
-                style={{ borderBottom: '1px solid #ffffff0d' }}
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 3,
+                  padding: '10px 0',
+                  borderBottom: '1px solid var(--border-muted)',
+                }}
               >
-                <Text weight="bold">{row.eventType}</Text>
-                <Text size="sm" color="muted">
+                <span style={{ color: 'var(--text-primary)', fontSize: 13, fontWeight: 600 }}>
+                  {row.eventType}
+                </span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
                   {row.resourceType ?? 'resource'} {row.resourceId ?? '—'} ·{' '}
                   {formatDate(row.createdAt)}
-                </Text>
-                <Text size="sm" color="muted">
+                </span>
+                <span style={{ color: 'var(--text-muted)', fontSize: 11 }}>
                   actor {row.userId ?? 'system'}
                   {row.websiteId ? ` · website ${row.websiteId}` : ''}
-                </Text>
-              </Column>
-            ))}
-          </Column>
-        )}
-      </Column>
-    </SettingsPageLayout>
+                </span>
+              </div>
+            ))
+          )
+        ) : null}
+      </SettingsSection>
+    </SettingsPage>
   );
 }

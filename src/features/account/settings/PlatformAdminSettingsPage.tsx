@@ -1,11 +1,25 @@
 'use client';
 
-import { Button, Column, Heading, Row, Text, TextField, useToast } from '@talivia/react-zen';
+import { useToast } from '@talivia/react-zen';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { type FormEvent, useState } from 'react';
+import {
+  SettingsActions,
+  SettingsBadge,
+  SettingsButton,
+  SettingsEmpty,
+  SettingsField,
+  SettingsFormGrid,
+  SettingsHeader,
+  SettingsInput,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+  SettingsSeparator,
+  SettingsStack,
+} from '@/components/common/SettingsUI';
 import { useApi } from '@/components/hooks';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
-import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 
 interface AdminUser {
   id: string;
@@ -34,12 +48,6 @@ interface AdminAccountsResponse {
   users: AdminUser[];
   workspaces: AdminWorkspace[];
 }
-
-const CARD_STYLE = {
-  background: 'var(--talivia-card-background)',
-  borderColor: 'var(--talivia-card-border)',
-  borderRadius: 20,
-} as const;
 
 function formatDate(value?: string | null) {
   if (!value) {
@@ -88,55 +96,51 @@ function SuspensionRow({
   };
 
   return (
-    <Column gap="2" paddingY="3" style={{ borderBottom: '1px solid var(--talivia-card-border)' }}>
-      <Row justifyContent="space-between" gap="3" wrap="wrap" alignItems="baseline">
-        <Column gap="1" minWidth="0">
-          <Text weight="bold">{label}</Text>
-          <Text size="sm" color="muted">
-            {detail}
-          </Text>
-        </Column>
-        <Text size="sm" color="muted">
-          {suspendedAt ? `Suspended ${formatDate(suspendedAt)}` : 'Active'}
-        </Text>
-      </Row>
+    <SettingsStack>
+      <SettingsRow
+        label={label}
+        description={detail}
+        action={
+          <SettingsBadge tone={suspendedAt ? 'warn' : 'good'}>
+            {suspendedAt ? `Suspended ${formatDate(suspendedAt)}` : 'Active'}
+          </SettingsBadge>
+        }
+      />
 
-      {suspendedAt && reason && (
-        <Text size="sm" color="muted">
-          Reason: {reason}
-        </Text>
-      )}
+      {suspendedAt && reason ? (
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 11 }}>Reason: {reason}</p>
+      ) : null}
 
-      {!suspendedAt && (
-        <Row gap="2" alignItems="center" wrap="wrap">
-          <TextField
-            value={draftReason}
-            onChange={setDraftReason}
-            placeholder="Optional reason (max 500)"
-            aria-label={`Suspension reason for ${label}`}
-          />
-          <Button variant="danger" isDisabled={busy} onPress={toggle}>
-            {busy ? 'Working…' : 'Suspend'}
-          </Button>
-        </Row>
-      )}
+      <SettingsSeparator />
 
-      {suspendedAt && (
-        <Row>
-          <Button isDisabled={busy} onPress={toggle}>
+      {!suspendedAt ? (
+        <div>
+          <SettingsFormGrid>
+            <SettingsField label="Suspension reason" name={`reason-${id}`}>
+              <SettingsInput
+                value={draftReason}
+                onValueChange={setDraftReason}
+                placeholder="Optional reason (max 500)"
+              />
+            </SettingsField>
+            <SettingsActions>
+              <SettingsButton variant="danger" onClick={() => void toggle()} disabled={busy}>
+                {busy ? 'Working…' : 'Suspend'}
+              </SettingsButton>
+            </SettingsActions>
+          </SettingsFormGrid>
+        </div>
+      ) : (
+        <SettingsActions>
+          <SettingsButton onClick={() => void toggle()} disabled={busy}>
             {busy ? 'Working…' : 'Restore access'}
-          </Button>
-        </Row>
+          </SettingsButton>
+        </SettingsActions>
       )}
-    </Column>
+    </SettingsStack>
   );
 }
 
-/**
- * Platform-operator console. It is reachable only for users matched by the
- * server-side `PLATFORM_ADMIN_EMAILS` allowlist; workspace ownership is not a
- * platform grant. The API re-checks the same flag on every call.
- */
 export function PlatformAdminSettingsPage() {
   const { get } = useApi();
   const { user } = useLoginQuery();
@@ -157,103 +161,110 @@ export function PlatformAdminSettingsPage() {
     await queryClient.invalidateQueries({ queryKey: ['platform-admin-accounts'] });
   };
 
+  const handleSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setSubmitted(query.trim());
+  };
+
   if (!user?.isPlatformAdmin) {
     return (
-      <SettingsPageLayout
-        activeKey="admin"
-        subtitle="Platform operations. This page is restricted to the platform allowlist."
-      >
-        <Text color="muted">
+      <SettingsPage>
+        <SettingsHeader
+          eyebrow="Platform"
+          title="Abuse controls"
+          description="Platform operations. This page is restricted to the platform allowlist."
+        />
+        <SettingsEmpty>
           This page is only available to platform operators. Workspace ownership does not grant
           access.
-        </Text>
-      </SettingsPageLayout>
+        </SettingsEmpty>
+      </SettingsPage>
     );
   }
 
   return (
-    <SettingsPageLayout
-      activeKey="admin"
-      subtitle="Suspend abusive accounts without deleting data. Every action is written to the audit log."
-    >
-      <Column gap="5">
-        <Column gap="1">
-          <Heading size="lg">Abuse controls</Heading>
-          <Text color="muted">
-            Search an exact email or workspace name. Suspension revokes live sessions immediately
-            and blocks sign-in; it does not delete events, invoices, or audit history. Reason text
-            is shown to the operator only.
-          </Text>
-        </Column>
+    <SettingsPage>
+      <SettingsHeader
+        eyebrow="Platform"
+        title="Abuse controls"
+        description="Suspend abusive accounts without deleting data. Every action is written to the audit log."
+      />
 
-        <Row gap="2" alignItems="center" wrap="wrap">
-          <TextField
-            value={query}
-            onChange={setQuery}
-            placeholder="Email or workspace name (min 2 characters)"
-            aria-label="Search accounts"
-          />
-          <Button isDisabled={query.trim().length < 2} onPress={() => setSubmitted(query.trim())}>
-            Search
-          </Button>
-        </Row>
+      <SettingsSection
+        title="Search accounts"
+        description="Search an exact email or workspace name. Suspension revokes live sessions immediately and blocks sign-in; it does not delete events, invoices, or audit history."
+      >
+        <form onSubmit={handleSearch}>
+          <SettingsFormGrid>
+            <SettingsField label="Search" name="query">
+              <SettingsInput
+                value={query}
+                onValueChange={setQuery}
+                placeholder="Email or workspace name (min 2 characters)"
+              />
+            </SettingsField>
+            <SettingsActions>
+              <SettingsButton type="submit" disabled={query.trim().length < 2}>
+                Search
+              </SettingsButton>
+            </SettingsActions>
+          </SettingsFormGrid>
+        </form>
+      </SettingsSection>
 
-        {accountsQuery.isLoading && <Text color="muted">Searching…</Text>}
+      {accountsQuery.isLoading ? <SettingsEmpty>Searching…</SettingsEmpty> : null}
 
-        {accountsQuery.error && (
-          <Text color="muted">
-            {accountsQuery.error instanceof Error
-              ? accountsQuery.error.message
-              : 'Could not search accounts.'}
-          </Text>
-        )}
+      {accountsQuery.error ? (
+        <SettingsEmpty>
+          {accountsQuery.error instanceof Error
+            ? accountsQuery.error.message
+            : 'Could not search accounts.'}
+        </SettingsEmpty>
+      ) : null}
 
-        {submitted.length >= 2 && accountsQuery.data && (
-          <>
-            <Column border padding="4" gap="2" style={CARD_STYLE}>
-              <Heading size="lg">Users ({accountsQuery.data.users.length})</Heading>
-              {accountsQuery.data.users.length === 0 && (
-                <Text color="muted">No matching users.</Text>
-              )}
-              {accountsQuery.data.users.map(item => (
-                <SuspensionRow
-                  key={item.id}
-                  target="users"
-                  id={item.id}
-                  label={item.username}
-                  detail={`User ID ${item.id} · created ${formatDate(item.createdAt)}${
-                    item.deletedAt ? ' · deleted' : ''
-                  }`}
-                  suspendedAt={item.suspendedAt}
-                  reason={item.suspensionReason}
-                  onDone={refresh}
-                />
-              ))}
-            </Column>
+      {submitted.length >= 2 && accountsQuery.data ? (
+        <>
+          <SettingsSection title={`Users (${accountsQuery.data.users.length})`}>
+            {accountsQuery.data.users.length === 0 ? (
+              <SettingsEmpty>No matching users.</SettingsEmpty>
+            ) : null}
+            {accountsQuery.data.users.map(item => (
+              <SuspensionRow
+                key={item.id}
+                target="users"
+                id={item.id}
+                label={item.username}
+                detail={`User ID ${item.id} · created ${formatDate(item.createdAt)}${
+                  item.deletedAt ? ' · deleted' : ''
+                }`}
+                suspendedAt={item.suspendedAt}
+                reason={item.suspensionReason}
+                onDone={refresh}
+              />
+            ))}
+          </SettingsSection>
 
-            <Column border padding="4" gap="2" style={CARD_STYLE}>
-              <Heading size="lg">Workspaces ({accountsQuery.data.workspaces.length})</Heading>
-              {accountsQuery.data.workspaces.length === 0 && (
-                <Text color="muted">No matching workspaces.</Text>
-              )}
-              {accountsQuery.data.workspaces.map(item => (
-                <SuspensionRow
-                  key={item.id}
-                  target="workspaces"
-                  id={item.id}
-                  label={`${item.name} (${item.slug})`}
-                  detail={`${item.planId} · owner ${item.ownerUsername ?? 'unknown'} · created ${formatDate(
-                    item.createdAt,
-                  )}${item.deletedAt ? ' · deleted' : ''}`}
-                  suspendedAt={item.suspendedAt}
-                  reason={item.suspensionReason}
-                  onDone={refresh}
-                />
-              ))}
-            </Column>
-          </>
-        )}
-      </Column>
-    </SettingsPageLayout>
+          <SettingsSection title={`Workspaces (${accountsQuery.data.workspaces.length})`}>
+            {accountsQuery.data.workspaces.length === 0 ? (
+              <SettingsEmpty>No matching workspaces.</SettingsEmpty>
+            ) : null}
+            {accountsQuery.data.workspaces.map(item => (
+              <SuspensionRow
+                key={item.id}
+                target="workspaces"
+                id={item.id}
+                label={`${item.name} (${item.slug})`}
+                detail={`${item.planId} · owner ${item.ownerUsername ?? 'unknown'} · created ${formatDate(
+                  item.createdAt,
+                )}${item.deletedAt ? ' · deleted' : ''}`}
+                suspendedAt={item.suspendedAt}
+                reason={item.suspensionReason}
+                onDone={refresh}
+              />
+            ))}
+          </SettingsSection>
+        </>
+      ) : null}
+    </SettingsPage>
   );
 }

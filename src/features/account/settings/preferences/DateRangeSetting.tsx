@@ -1,4 +1,4 @@
-import { Button, Row } from '@talivia/react-zen';
+import { SettingsActions, SettingsButton } from '@/components/common/SettingsUI';
 import { useMessages, useStoredState } from '@/components/hooks';
 import { DateFilter } from '@/components/input/DateFilter';
 import { DATE_RANGE_CONFIG, DEFAULT_DATE_RANGE_VALUE } from '@/lib/constants';
@@ -19,14 +19,14 @@ export function DateRangeSetting() {
   };
 
   return (
-    <Row gap="3">
+    <SettingsActions>
       <DateFilter
         value={date}
         onChange={handleChange}
         placement="bottom start"
         style={{ minWidth: '250px' }}
       />
-      <Button onPress={handleReset}>{t(labels.reset)}</Button>
-    </Row>
+      <SettingsButton onClick={handleReset}>{t(labels.reset)}</SettingsButton>
+    </SettingsActions>
   );
 }

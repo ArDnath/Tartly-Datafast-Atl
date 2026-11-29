@@ -1,5 +1,6 @@
 import { authenticateApiKey } from '@/features/websites/lib/api-key';
-import { getWorkspaceEntitlements, entitlementsHaveFeature } from '@/lib/entitlements';
+import { entitlementsHaveFeature, getWorkspaceEntitlements } from '@/lib/entitlements';
+import { describePlansWithFeature } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { forbidden, json, notFound, unauthorized } from '@/lib/response';
 
@@ -46,9 +47,9 @@ export async function authenticateDeveloperRequest(
     return { response: notFound({ code: 'website-not-found' }) };
   }
 
-  // API keys are also used by the Manual payment API, which is a Starter
-  // feature. Gate the developer read tools here rather than key creation, so a
-  // Starter customer can still connect payments.
+  // Manual payment API keys remain available on every lifetime plan. Gate only
+  // the developer read tools here, not key creation, so a Solo customer can
+  // still connect payments.
   if (website.workspaceId) {
     const entitlements = await getWorkspaceEntitlements(website.workspaceId);
 
@@ -57,7 +58,7 @@ export async function authenticateDeveloperRequest(
         response: forbidden({
           code: 'plan_feature_required',
           feature: 'api_access',
-          message: 'Developer API access is included in the Pro plan.',
+          message: `Developer API access is included in the ${describePlansWithFeature('api_access')} plan.`,
         }),
       };
     }
@@ -93,4 +94,4 @@ export async function getInstallationFacts(websiteId: string, apiKeyWebsiteId: s
   };
 }
 
-export { json, unauthorized, notFound };
+export { json, notFound, unauthorized };

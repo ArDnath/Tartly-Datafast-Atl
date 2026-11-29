@@ -1,9 +1,7 @@
 'use client';
-import { Column, Grid, Heading, Row, Text } from '@talivia/react-zen';
-import type { CSSProperties, ReactNode } from 'react';
-import { IconLabel } from '@/components/common/IconLabel';
+
+import type { ReactNode } from 'react';
 import Link from '@/components/common/Link';
-import { Panel } from '@/components/common/Panel';
 import { useMessages, useNavigation } from '@/components/hooks';
 import {
   ArrowLeft,
@@ -20,14 +18,8 @@ import {
   Group as Users,
 } from '@/components/icons';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
-import { APP_LAYOUT_MAX_WIDTH } from '@/lib/constants';
-
-const SETTINGS_SURFACE_STYLE: CSSProperties = {
-  borderRadius: 20,
-  borderColor: 'var(--talivia-card-border)',
-  background:
-    'linear-gradient(180deg, var(--rl-panel-sheen) 0, transparent var(--rl-panel-sheen-height)), var(--talivia-card-background)',
-};
+import { SettingsButton } from '@/components/common/SettingsUI';
+import styles from '@/components/common/SettingsShell.module.css';
 
 type SettingsKey =
   | 'overview'
@@ -42,144 +34,151 @@ type SettingsKey =
   | 'admin'
   | 'audit';
 
+type SettingsItem = {
+  id: SettingsKey;
+  label: string;
+  path: string;
+  icon: ReactNode;
+};
+
 export function SettingsPageLayout({
   activeKey,
-  subtitle,
   children,
 }: {
   activeKey: SettingsKey;
-  subtitle: ReactNode;
   children: ReactNode;
 }) {
   const { t, labels } = useMessages();
   const { renderUrl } = useNavigation();
   const { user } = useLoginQuery();
-  const items = [
+
+  const groups: Array<{ label: string; items: SettingsItem[] }> = [
     {
-      id: 'overview' as const,
-      label: 'Overview',
-      path: renderUrl('/app/settings', false),
-      icon: <Gauge />,
-    },
-    {
-      id: 'workspace' as const,
       label: 'Workspace',
-      path: renderUrl('/app/settings/workspace', false),
-      icon: <Users />,
+      items: [
+        {
+          id: 'overview',
+          label: 'Overview',
+          path: renderUrl('/app/settings', false),
+          icon: <Gauge />,
+        },
+        {
+          id: 'workspace',
+          label: 'Workspace',
+          path: renderUrl('/app/settings/workspace', false),
+          icon: <Users />,
+        },
+        {
+          id: 'websites',
+          label: 'Websites',
+          path: renderUrl('/app/settings/websites', false),
+          icon: <Globe2 />,
+        },
+        {
+          id: 'integrations',
+          label: 'Integrations',
+          path: renderUrl('/app/settings/integrations', false),
+          icon: <Network />,
+        },
+        {
+          id: 'billing',
+          label: 'Plan and usage',
+          path: renderUrl('/app/settings/billing', false),
+          icon: <CreditCard />,
+        },
+      ],
     },
     {
-      id: 'websites' as const,
-      label: 'Websites',
-      path: renderUrl('/app/settings/websites', false),
-      icon: <Globe2 />,
-    },
-    {
-      id: 'integrations' as const,
-      label: 'Integrations',
-      path: renderUrl('/app/settings/integrations', false),
-      icon: <Network />,
-    },
-    {
-      id: 'billing' as const,
-      label: 'Plan and usage',
-      path: renderUrl('/app/settings/billing', false),
-      icon: <CreditCard />,
-    },
-    {
-      id: 'security' as const,
-      label: 'Security',
-      path: renderUrl('/app/settings/security', false),
-      icon: <Lock />,
-    },
-    {
-      id: 'account' as const,
       label: 'Account',
-      path: renderUrl('/app/settings/account', false),
-      icon: <UserRound />,
+      items: [
+        {
+          id: 'account',
+          label: 'Account',
+          path: renderUrl('/app/settings/account', false),
+          icon: <UserRound />,
+        },
+        {
+          id: 'security',
+          label: 'Security',
+          path: renderUrl('/app/settings/security', false),
+          icon: <Lock />,
+        },
+        {
+          id: 'preferences',
+          label: t(labels.preferences),
+          path: renderUrl('/app/settings/preferences', false),
+          icon: <Settings2 />,
+        },
+      ],
     },
-    {
-      id: 'preferences' as const,
-      label: t(labels.preferences),
-      path: renderUrl('/app/settings/preferences', false),
-      icon: <Settings2 />,
-    },
-    ...(user?.isPlatformAdmin
-      ? [
-          {
-            id: 'activation' as const,
-            label: 'Activation',
-            path: renderUrl('/app/settings/activation', false),
-            icon: <TrendingUp />,
-          },
-          {
-            id: 'admin' as const,
-            label: 'Platform ops',
-            path: renderUrl('/app/settings/admin', false),
-            icon: <ShieldAlert />,
-          },
-          {
-            id: 'audit' as const,
-            label: 'Audit trail',
-            path: renderUrl('/app/settings/audit', false),
-            icon: <ScrollText />,
-          },
-        ]
-      : []),
   ];
 
+  if (user?.isPlatformAdmin) {
+    groups.push({
+      label: 'Platform',
+      items: [
+        {
+          id: 'activation',
+          label: 'Activation',
+          path: renderUrl('/app/settings/activation', false),
+          icon: <TrendingUp />,
+        },
+        {
+          id: 'admin',
+          label: 'Platform ops',
+          path: renderUrl('/app/settings/admin', false),
+          icon: <ShieldAlert />,
+        },
+        {
+          id: 'audit',
+          label: 'Audit trail',
+          path: renderUrl('/app/settings/audit', false),
+          icon: <ScrollText />,
+        },
+      ],
+    });
+  }
+
   return (
-    <Column width="100%" maxWidth={APP_LAYOUT_MAX_WIDTH} style={{ marginInline: 'auto' }}>
-      <Column gap="3" paddingY="3" marginBottom="3">
-        <Row>
-          <Link href={renderUrl('/app', false)}>
-            <IconLabel icon={<ArrowLeft />} label={t(labels.back)} />
-          </Link>
-        </Row>
-        <Column gap="1" minWidth="0">
-          <Heading size={{ base: 'lg', md: '2xl' }}>{t(labels.settings)}</Heading>
-          <Text color="muted">{subtitle}</Text>
-        </Column>
-      </Column>
+    <div className={styles.shell}>
+      <div className={styles.top}>
+        <Link href={renderUrl('/app', false)} className={styles.back}>
+          <ArrowLeft aria-hidden="true" />
+          <span>{t(labels.back)}</span>
+        </Link>
+      </div>
 
-      <Grid columns={{ base: '1fr', lg: '240px minmax(0, 1fr)' }} gap="6" alignItems="start">
-        <nav aria-label="Application settings">
-          <Column border borderRadius padding="3" gap="1" style={SETTINGS_SURFACE_STYLE}>
-            <Row paddingX="2" paddingY="2">
-              <Text weight="bold">{t(labels.settings)}</Text>
-            </Row>
-            {items.map(item => {
-              const isSelected = item.id === activeKey;
-
-              return (
-                <Link key={item.id} href={item.path}>
-                  <Row
-                    alignItems="center"
-                    minHeight="44px"
-                    borderRadius
-                    paddingX="2"
-                    style={
-                      isSelected
-                        ? {
-                            background: 'rgba(242, 180, 203, 0.12)',
-                            border: '1px solid rgba(242, 180, 203, 0.34)',
-                          }
-                        : undefined
-                    }
+      <div className={styles.layout}>
+        <nav aria-label="Application settings" className={styles.nav}>
+          {groups.map(group => (
+            <div key={group.label} className={styles.navGroup}>
+              <p className={styles.navLabel}>{group.label}</p>
+              {group.items.map(item => {
+                const isActive = item.id === activeKey;
+                return (
+                  <SettingsButton
+                    key={item.id}
+                    render={<Link href={item.path} />}
+                    variant="ghost"
+                    className={styles.navItem}
+                    data-active={isActive ? 'true' : undefined}
+                    aria-current={isActive ? 'page' : undefined}
                   >
-                    <IconLabel
-                      icon={item.icon}
-                      label={item.label}
-                      weight={isSelected ? 'bold' : undefined}
-                    />
-                  </Row>
-                </Link>
-              );
-            })}
-          </Column>
+                    <span className={styles.navIcon} aria-hidden="true">
+                      {item.icon}
+                    </span>
+                    <span className={styles.navText}>{item.label}</span>
+                  </SettingsButton>
+                );
+              })}
+            </div>
+          ))}
         </nav>
 
-        <Panel style={SETTINGS_SURFACE_STYLE}>{children}</Panel>
-      </Grid>
-    </Column>
+        <div className={activeKey === 'overview' ? styles.content : styles.contentPanel}>
+          {children}
+        </div>
+      </div>
+    </div>
   );
 }

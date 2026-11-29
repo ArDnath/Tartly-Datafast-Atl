@@ -1,17 +1,27 @@
+import type { AddOnId, PlanId } from '@/lib/plans';
 import type { BillingInterval, BillingLifecycleStatus } from '@/lib/billing-lifecycle';
-import { DEFAULT_TRAFFIC_TIER_INDEX, type PlanId } from '@/lib/plans';
 
 /**
- * Client-safe shape for the app shell paywall. The server
- * route adds the caller's workspace role; no provider secret or raw webhook
- * payload is ever part of this contract.
+ * Client-safe shape for the app shell paywall. The server route adds the
+ * caller's workspace role; no provider secret or raw webhook payload is ever
+ * part of this contract.
  */
 
-export interface BillingProductAvailability {
-  planId: PlanId;
-  interval: BillingInterval;
-  /** Exact traffic tier. A missing value is the plan's default price. */
-  tierIndex?: number;
+export type BillingPurchase =
+  | { kind: 'plan'; planId: PlanId }
+  | { kind: 'upgrade'; fromPlanId: PlanId; toPlanId: PlanId }
+  | { kind: 'addon'; addOnId: AddOnId };
+
+export type BillingProductAvailability = BillingPurchase;
+
+export interface BillingAddOnAccess {
+  addOnId: AddOnId;
+  status: 'active' | 'cancelled';
+  active: boolean;
+  amountCents: number;
+  currency: string;
+  purchasedAt: string;
+  cancelledAt: string | null;
 }
 
 export interface WorkspaceBillingAccess {
@@ -21,16 +31,17 @@ export interface WorkspaceBillingAccess {
   configured: boolean;
   /** Provider-confirmed (or legacy-confirmed) paid access. */
   paid: boolean;
-  /** True when the workspace has no active subscription. */
+  /** True when the workspace has no confirmed lifetime purchase. */
   requiresPayment: boolean;
   subscription: {
     planId: PlanId;
     interval: BillingInterval;
-    trafficTierIndex: number | null;
     lifecycleStatus: BillingLifecycleStatus | string;
     currentPeriodEnd: string | null;
     cancelAtPeriodEnd: boolean;
   } | null;
+  addOns: BillingAddOnAccess[];
+  /** Non-secret purchase descriptors for products configured on the provider. */
   availableProducts: BillingProductAvailability[];
 }
 
@@ -38,21 +49,28 @@ export interface WorkspaceBillingAccessResponse extends WorkspaceBillingAccess {
   role: string;
 }
 
-/**
- * A product sells the requested tier when it has the exact tier, or when it is
- * the plan's base product and the request is for the default tier.
- */
-export function isBillingProductAvailable(
+/** True only when the exact purchase has a configured provider product. */
+export function isBillingPurchaseAvailable(
   products: readonly BillingProductAvailability[],
-  planId: PlanId,
-  interval: BillingInterval,
-  tierIndex: number = DEFAULT_TRAFFIC_TIER_INDEX,
+  purchase: BillingPurchase,
 ): boolean {
-  return products.some(
-    product =>
-      product.planId === planId &&
-      product.interval === interval &&
-      (product.tierIndex === tierIndex ||
-        (product.tierIndex === undefined && tierIndex === DEFAULT_TRAFFIC_TIER_INDEX)),
-  );
+  return products.some(product => {
+    if (product.kind !== purchase.kind) {
+      return false;
+    }
+
+    if (purchase.kind === 'plan') {
+      return product.kind === 'plan' && product.planId === purchase.planId;
+    }
+
+    if (purchase.kind === 'upgrade') {
+      return (
+        product.kind === 'upgrade' &&
+        product.fromPlanId === purchase.fromPlanId &&
+        product.toPlanId === purchase.toPlanId
+      );
+    }
+
+    return product.kind === 'addon' && product.addOnId === purchase.addOnId;
+  });
 }

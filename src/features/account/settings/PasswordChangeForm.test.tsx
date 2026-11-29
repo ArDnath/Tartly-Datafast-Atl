@@ -32,7 +32,7 @@ test('shows password length validation instead of silently blocking submit', asy
   await user.type(screen.getByLabelText('Confirm new password'), 'short');
   await user.click(screen.getByRole('button', { name: 'Change password' }));
 
-  expect(screen.getAllByText('Password must be at least 8 characters.')).toHaveLength(2);
+  expect(screen.getByText('New password must be at least 8 characters.')).toBeInTheDocument();
   expect(queryState.mutateAsync).not.toHaveBeenCalled();
 });
 

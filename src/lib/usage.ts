@@ -1,10 +1,10 @@
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import { uuid } from '@/lib/crypto';
 import {
+  applyAddOnsToPlan,
   getPlan,
   getPlanOrNull,
   type Plan,
-  resolvePlanForTrafficTier,
   SETUP_MEMBERS,
   SETUP_WEBSITES,
 } from '@/lib/plans';
@@ -50,7 +50,7 @@ export interface WorkspaceUsageSnapshot {
   workspaceId: string;
   planId: string | null;
   plan: Plan;
-  trafficTierIndex: number | null;
+  addOnIds: string[];
   subscriptionStatus: string;
   /** True only when the provider confirms paid access. */
   active: boolean;
@@ -456,13 +456,16 @@ export async function getWorkspaceUsage(
         platformSubscription: {
           select: {
             planId: true,
-            trafficTierIndex: true,
             lifecycleStatus: true,
             cancelAtPeriodEnd: true,
             currentPeriodEnd: true,
             paymentConfirmedAt: true,
             pastDueEndsAt: true,
           },
+        },
+        addOns: {
+          where: { status: 'active' },
+          select: { addOnId: true },
         },
       },
     }),
@@ -498,11 +501,6 @@ export async function getWorkspaceUsage(
   }
 
   const planId = workspace.platformSubscription?.planId ?? workspace.planId;
-  const trafficTierIndex = workspace.platformSubscription?.trafficTierIndex ?? null;
-  const plan = resolvePlanForTrafficTier(
-    getPlanOrNull(planId) || getPlan('starter'),
-    trafficTierIndex,
-  );
   const subscriptionStatus =
     workspace.platformSubscription?.lifecycleStatus ?? workspace.subscriptionStatus;
   // Meter paid usage only from provider-confirmed platform billing rows.
@@ -518,12 +516,15 @@ export async function getWorkspaceUsage(
         now,
       )
     : false;
+  const basePlan = getPlanOrNull(planId) || getPlan('solo');
+  const addOnIds = active ? workspace.addOns.map(addOn => addOn.addOnId) : [];
+  const plan = applyAddOnsToPlan(basePlan, addOnIds);
 
   return {
     workspaceId: workspace.id,
     planId,
     plan,
-    trafficTierIndex,
+    addOnIds,
     subscriptionStatus,
     active,
     setup: !active,

@@ -1,8 +1,13 @@
 import type { Metadata } from 'next';
 import { ActivationSettingsPage } from '@/features/account/settings/ActivationSettingsPage';
+import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 
 export default function () {
-  return <ActivationSettingsPage />;
+  return (
+    <SettingsPageLayout activeKey="activation">
+      <ActivationSettingsPage />
+    </SettingsPageLayout>
+  );
 }
 
 export const metadata: Metadata = {

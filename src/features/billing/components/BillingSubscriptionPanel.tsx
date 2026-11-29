@@ -5,56 +5,62 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { useApi } from '@/components/hooks';
 import {
-  type BillingProductAvailability,
-  isBillingProductAvailable,
-} from '@/features/billing/lib/access';
-import type { BillingInterval } from '@/lib/billing-lifecycle';
-import {
-  clampTrafficTierIndex,
-  DEFAULT_TRAFFIC_TIER_INDEX,
-  formatTrafficEvents,
+  ADD_ON_PRICE_STATUS,
+  ADD_ONS,
+  type AddOnId,
+  applyAddOnsToPlan,
+  findPlanUpgrade,
+  formatEvents,
   formatUsd,
-  getTrafficAnnualCents,
-  getTrafficDisplayPriceCents,
-  getTrafficEvents,
+  getAddOnOrNull,
+  getPlan,
+  getPlanOrNull,
+  PLAN_UPGRADES,
   PLANS,
-  TRAFFIC_TIERS,
   type PlanId,
 } from '@/lib/plans';
 
+type Purchase =
+  | { kind: 'plan'; planId: PlanId }
+  | { kind: 'upgrade'; fromPlanId: PlanId; toPlanId: PlanId }
+  | { kind: 'addon'; addOnId: AddOnId };
+
 interface BillingSubscription {
-  planId: PlanId;
-  interval: BillingInterval;
-  trafficTierIndex: number | null;
-  lifecycleStatus: string;
-  providerStatus: string;
-  currency: string;
-  amountCents: number;
-  currentPeriodStart: string | null;
-  currentPeriodEnd: string | null;
-  cancelAtPeriodEnd: boolean;
-  trialEnd: string | null;
-  active: boolean;
-  updatedAt: string;
+  planId?: string;
+  active?: boolean;
+  status?: string;
+  lifecycleStatus?: string;
+  amountCents?: number;
+  currency?: string;
+  purchasedAt?: string;
+}
+
+interface BillingAddOn {
+  addOnId?: string;
+  active?: boolean;
+  status?: string;
+  amountCents?: number;
+  currency?: string;
+  cancelledAt?: string | null;
 }
 
 interface BillingInvoice {
   id: string;
-  status: string;
-  currency: string;
-  amountCents: number;
-  issuedAt: string;
-  paidAt: string | null;
-  hostedUrl: string | null;
+  status?: string;
+  currency?: string;
+  amountCents?: number;
+  issuedAt?: string;
+  paidAt?: string | null;
+  hostedUrl?: string | null;
 }
 
 interface BillingStateResponse {
-  configured: boolean;
-  provider: 'dodo';
-  subscription: BillingSubscription | null;
-  invoices: BillingInvoice[];
-  customer: { email: string } | null;
-  availableProducts: BillingProductAvailability[];
+  configured?: boolean;
+  subscription?: BillingSubscription | null;
+  addOns?: readonly BillingAddOn[];
+  invoices?: readonly BillingInvoice[];
+  customer?: { email?: string } | null;
+  availableProducts?: readonly unknown[];
 }
 
 const SURFACE = {
@@ -64,12 +70,12 @@ const SURFACE = {
 } as const;
 
 const STATUS_COPY: Record<string, { label: string; color: string; detail: string }> = {
-  ACTIVE: { label: 'Active', color: '#2dbf72', detail: 'Paid features are enabled.' },
-  TRIALING: {
-    label: 'Trial',
-    color: 'var(--accent-text)',
-    detail: 'A provider-side trial is running.',
+  LIFETIME: {
+    label: 'Lifetime',
+    color: '#2dbf72',
+    detail: 'Paid once. No renewal, period end, or cancellation applies.',
   },
+  ACTIVE: { label: 'Active', color: '#2dbf72', detail: 'Paid features are enabled.' },
   PAST_DUE: {
     label: 'Payment past due',
     color: '#f8b84e',
@@ -78,22 +84,77 @@ const STATUS_COPY: Record<string, { label: string; color: string; detail: string
   SUSPENDED: {
     label: 'Suspended',
     color: '#ff6b6b',
-    detail: 'Paid features are paused until a payment succeeds.',
+    detail: 'Paid features are paused until the provider confirms a payment.',
   },
-  CANCELLED: {
-    label: 'Cancelled',
-    color: '#f8b84e',
-    detail: 'The subscription will not renew.',
-  },
-  EXPIRED: { label: 'Expired', color: '#ff6b6b', detail: 'The subscription term has ended.' },
+  CANCELLED: { label: 'Cancelled', color: '#f8b84e', detail: 'Paid access is no longer active.' },
+  EXPIRED: { label: 'Expired', color: '#ff6b6b', detail: 'The paid term has ended.' },
   INCOMPLETE: {
-    label: 'Checkout incomplete',
+    label: 'Payment incomplete',
     color: 'var(--text-muted)',
-    detail: 'No payment has been confirmed yet.',
+    detail: 'No lifetime payment has been confirmed yet.',
   },
 };
 
-function formatMoney(cents: number, currency: string) {
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? (value as Record<string, unknown>) : null;
+}
+
+/** Tolerates both the new descriptor shape and the legacy plan/interval shape. */
+function isPurchaseAvailable(
+  products: readonly unknown[] | undefined,
+  purchase: Purchase,
+): boolean {
+  if (!products || !Array.isArray(products)) {
+    return true;
+  }
+
+  return products.some(product => {
+    const item = asRecord(product);
+
+    if (!item) {
+      return false;
+    }
+
+    if (purchase.kind === 'plan') {
+      return (
+        (item.kind === 'plan' && item.planId === purchase.planId) ||
+        (item.planId === purchase.planId &&
+          (item.interval === 'lifetime' || item.interval === undefined))
+      );
+    }
+
+    if (purchase.kind === 'upgrade') {
+      return (
+        (item.kind === 'upgrade' &&
+          item.fromPlanId === purchase.fromPlanId &&
+          item.toPlanId === purchase.toPlanId) ||
+        (item.planId === purchase.toPlanId &&
+          (item.interval === 'lifetime' || item.interval === undefined))
+      );
+    }
+
+    return (
+      (item.kind === 'addon' && item.addOnId === purchase.addOnId) ||
+      item.addOnId === purchase.addOnId
+    );
+  });
+}
+
+function purchaseKey(purchase: Purchase): string {
+  if (purchase.kind === 'plan') {
+    return `plan-${purchase.planId}`;
+  }
+  if (purchase.kind === 'upgrade') {
+    return `upgrade-${purchase.fromPlanId}-${purchase.toPlanId}`;
+  }
+  return `addon-${purchase.addOnId}`;
+}
+
+function formatMoney(cents: number | undefined, currency: string | undefined) {
+  if (cents === undefined) {
+    return '—';
+  }
+
   try {
     return new Intl.NumberFormat('en-US', {
       style: 'currency',
@@ -104,7 +165,7 @@ function formatMoney(cents: number, currency: string) {
   }
 }
 
-function formatDate(value: string | null) {
+function formatDate(value: string | null | undefined) {
   if (!value) {
     return null;
   }
@@ -114,6 +175,22 @@ function formatDate(value: string | null) {
   return Number.isNaN(date.valueOf())
     ? null
     : new Intl.DateTimeFormat('en-US', { dateStyle: 'medium', timeZone: 'UTC' }).format(date);
+}
+
+function statusFor(subscription: BillingSubscription | null | undefined) {
+  const value = String(
+    subscription?.status ??
+      subscription?.lifecycleStatus ??
+      (subscription?.active ? 'LIFETIME' : 'INCOMPLETE'),
+  );
+
+  return (
+    STATUS_COPY[value] ?? {
+      label: value,
+      color: 'var(--text-muted)',
+      detail: 'Payment status is managed by the billing provider.',
+    }
+  );
 }
 
 export function BillingSubscriptionPanel({
@@ -128,15 +205,12 @@ export function BillingSubscriptionPanel({
   const { get, post } = useApi();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [interval, setInterval] = useState<BillingInterval>('monthly');
-  const [tierIndex, setTierIndex] = useState<number | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [confirmCancel, setConfirmCancel] = useState(false);
 
   const billingQuery = useQuery({
     queryKey: ['workspace-billing', workspaceId],
-    queryFn: () => get('/billing', { workspaceId }) as Promise<BillingStateResponse>,
+    queryFn: () => get('/billing', { workspaceId }) as Promise<unknown>,
     enabled: Boolean(workspaceId),
     refetchOnWindowFocus: true,
   });
@@ -146,9 +220,7 @@ export function BillingSubscriptionPanel({
     const checkout = params.get('checkout');
 
     if (checkout === 'success') {
-      setNotice(
-        'Payment received. The plan updates after the billing provider confirms the subscription.',
-      );
+      setNotice('Payment received. Access updates after the billing provider confirms it.');
     } else if (checkout === 'cancelled') {
       setNotice('Checkout was cancelled. Nothing was charged.');
     }
@@ -158,15 +230,8 @@ export function BillingSubscriptionPanel({
     }
   }, []);
 
-  const billing = billingQuery.data;
+  const billing = (billingQuery.data ?? null) as unknown as BillingStateResponse | null;
   const isOwner = role === 'OWNER';
-  const isActive = Boolean(billing?.subscription?.active);
-  const currentPlan = billing?.subscription?.planId ?? currentPlanId;
-  const currentTierIndex = clampTrafficTierIndex(
-    billing?.subscription?.trafficTierIndex ?? DEFAULT_TRAFFIC_TIER_INDEX,
-  );
-  const effectiveTierIndex = clampTrafficTierIndex(tierIndex ?? currentTierIndex);
-  const sliderPercent = (effectiveTierIndex / (TRAFFIC_TIERS.length - 1)) * 100;
 
   async function run(label: string, action: () => Promise<void>) {
     setBusy(label);
@@ -181,47 +246,23 @@ export function BillingSubscriptionPanel({
     }
   }
 
-  async function startCheckout(planId: PlanId) {
-    await run(`checkout-${planId}`, async () => {
+  async function startPurchase(purchase: Purchase) {
+    await run(purchaseKey(purchase), async () => {
       const { url } = (await post('/billing/checkout', {
         workspaceId,
-        planId,
-        interval,
-        tierIndex: effectiveTierIndex,
+        purchase,
       })) as { url: string };
 
-      window.location.href = url;
+      window.location.assign(url);
     });
   }
 
-  async function changePlan(planId: PlanId) {
-    await run(`change-${planId}`, async () => {
-      await post('/billing/change-plan', {
-        workspaceId,
-        planId,
-        tierIndex: effectiveTierIndex,
-      });
+  async function cancelAddOn(addOnId: AddOnId) {
+    await run(`cancel-${addOnId}`, async () => {
+      await post('/billing/cancel', { workspaceId, addOnId });
       await queryClient.invalidateQueries({ queryKey: ['workspace-billing', workspaceId] });
       await queryClient.invalidateQueries({ queryKey: ['billing-access', workspaceId] });
-      toast('Plan change requested. It applies after the provider confirms it.');
-    });
-  }
-
-  async function openPortal() {
-    await run('portal', async () => {
-      const { url } = (await post('/billing/portal', { workspaceId })) as { url: string };
-
-      window.location.href = url;
-    });
-  }
-
-  async function cancelAtPeriodEnd() {
-    await run('cancel', async () => {
-      await post('/billing/cancel', { workspaceId });
-      setConfirmCancel(false);
-      await queryClient.invalidateQueries({ queryKey: ['workspace-billing', workspaceId] });
-      await queryClient.invalidateQueries({ queryKey: ['billing-access', workspaceId] });
-      toast('Cancellation scheduled for the end of the paid period.');
+      toast('Add-on cancelled. It stays active until the end of the paid month.');
     });
   }
 
@@ -232,7 +273,7 @@ export function BillingSubscriptionPanel({
   if (billingQuery.error || !billing) {
     return (
       <Column gap="2">
-        <Heading size="lg">Subscription</Heading>
+        <Heading size="lg">Lifetime plan</Heading>
         <Text color="muted">
           {billingQuery.error instanceof Error
             ? billingQuery.error.message
@@ -242,15 +283,34 @@ export function BillingSubscriptionPanel({
     );
   }
 
-  const subscription = billing.subscription;
-  const status = subscription ? STATUS_COPY[subscription.lifecycleStatus] : null;
-  const periodEnd = formatDate(subscription?.currentPeriodEnd ?? null);
-  const annualAvailable = billing.availableProducts.some(product => product.interval === 'annual');
+  const subscription = billing.subscription ?? null;
+  const status = statusFor(subscription);
+  const currentPlan =
+    getPlanOrNull(subscription?.planId) ?? getPlanOrNull(currentPlanId) ?? getPlan('solo');
+  const activeAddOnIds = (billing.addOns ?? []).flatMap(addOn => {
+    if (!addOn?.addOnId) {
+      return [];
+    }
+
+    const isActive =
+      addOn.active === true || addOn.status === 'ACTIVE' || addOn.status === 'LIFETIME';
+    const id = getAddOnOrNull(addOn.addOnId)?.id;
+
+    return isActive && id ? [id] : [];
+  });
+  const effectivePlan = applyAddOnsToPlan(currentPlan, activeAddOnIds);
+  const hasPaidPlan = Boolean(
+    subscription?.active ||
+      subscription?.status === 'LIFETIME' ||
+      subscription?.status === 'ACTIVE' ||
+      subscription?.lifecycleStatus === 'LIFETIME',
+  );
+  const invoices = billing.invoices ?? [];
 
   return (
     <Column gap="4">
       <Column gap="1">
-        <Heading size="lg">Subscription</Heading>
+        <Heading size="lg">Lifetime plan</Heading>
         <Text color="muted">
           Platform billing is separate from the payment providers you connect to measure your own
           revenue.
@@ -269,193 +329,198 @@ export function BillingSubscriptionPanel({
         <Column border padding="4" gap="2" style={SURFACE}>
           <Text weight="bold">Billing is not connected in this environment.</Text>
           <Text size="sm" color="muted">
-            Add the Dodo billing API key, webhook secret, and product IDs to enable checkout.
-            Nothing is charged until billing is configured and a payment is confirmed.
+            Add the Dodo billing API key, webhook secret, and lifetime product IDs to enable
+            checkout. Nothing is charged until billing is configured and a payment is confirmed.
           </Text>
         </Column>
       )}
 
-      {subscription && status && (
+      {subscription && (
         <Column border padding="4" gap="3" style={SURFACE}>
           <Row justifyContent="space-between" alignItems="baseline" gap="3" wrap="wrap">
             <Column gap="1">
               <Text size="sm" color="muted">
-                Current subscription
+                Current lifetime plan
               </Text>
               <Row alignItems="baseline" gap="2" wrap="wrap">
                 <Text size="xl" weight="bold">
-                  {PLANS.find(plan => plan.id === subscription.planId)?.name ?? subscription.planId}
+                  {currentPlan.name}
                 </Text>
                 <Text color="muted">
-                  {subscription.interval === 'annual' ? 'Annual' : 'Monthly'} ·{' '}
-                  {formatMoney(subscription.amountCents, subscription.currency)}
+                  {formatUsd(currentPlan.priceCents)}
+                  <Text as="span" size="sm" color="muted">
+                    {' '}
+                    one-time plan price
+                  </Text>
                 </Text>
               </Row>
               <Text size="sm" color="muted">
-                {formatTrafficEvents(
-                  getTrafficEvents(
-                    subscription.planId,
-                    subscription.trafficTierIndex ?? DEFAULT_TRAFFIC_TIER_INDEX,
-                  ),
-                )}{' '}
-                events / month included
+                {formatEvents(effectivePlan.eventsPerMonth)} events / month included
+                {activeAddOnIds.length > 0 ? ' (including add-ons)' : ''}
               </Text>
+              {subscription.amountCents !== undefined &&
+                subscription.amountCents !== currentPlan.priceCents && (
+                  <Text size="sm" color="muted">
+                    Your confirmed payment:{' '}
+                    {formatMoney(subscription.amountCents, subscription.currency)}.
+                  </Text>
+                )}
+              {formatDate(subscription.purchasedAt) && (
+                <Text size="sm" color="muted">
+                  Purchased {formatDate(subscription.purchasedAt)}.
+                </Text>
+              )}
             </Column>
             <Text size="sm" style={{ color: status.color }}>
               {status.label}
             </Text>
           </Row>
-
           <Text size="sm" color="muted">
             {status.detail}
-            {periodEnd
-              ? subscription.cancelAtPeriodEnd
-                ? ` Access ends on ${periodEnd}.`
-                : ` Current period ends on ${periodEnd}.`
-              : ''}
           </Text>
+        </Column>
+      )}
 
-          {subscription.trialEnd && (
+      {isOwner && hasPaidPlan && (
+        <Column gap="3">
+          <Text weight="bold">Tier upgrades</Text>
+          {PLAN_UPGRADES.filter(upgrade => upgrade.fromPlanId === currentPlan.id).length === 0 ? (
             <Text size="sm" color="muted">
-              Trial ends {formatDate(subscription.trialEnd)}.
+              You are on the highest lifetime tier. Add capacity below if you need more headroom.
             </Text>
-          )}
+          ) : (
+            <Grid columns={{ base: '1fr', md: 'repeat(2, minmax(0, 1fr))' }} gap="3">
+              {PLAN_UPGRADES.filter(upgrade => upgrade.fromPlanId === currentPlan.id).map(offer => {
+                const target = getPlan(offer.toPlanId);
+                const priceCents =
+                  findPlanUpgrade(offer.fromPlanId, offer.toPlanId)?.priceCents ?? offer.priceCents;
+                const purchase: Purchase = {
+                  kind: 'upgrade',
+                  fromPlanId: offer.fromPlanId,
+                  toPlanId: offer.toPlanId,
+                };
+                const available = isPurchaseAvailable(billing.availableProducts, purchase);
+                const key = purchaseKey(purchase);
 
-          <Row gap="2" wrap="wrap">
-            {isOwner && billing.customer && (
-              <Button variant="outline" onPress={openPortal} isDisabled={busy !== null}>
-                {busy === 'portal' ? 'Opening…' : 'Manage billing'}
-              </Button>
-            )}
-            {isOwner && subscription.active && !subscription.cancelAtPeriodEnd && (
-              <Button
-                variant="quiet"
-                onPress={() => setConfirmCancel(true)}
-                isDisabled={busy !== null}
-              >
-                Cancel at period end
-              </Button>
-            )}
-          </Row>
-
-          {confirmCancel && (
-            <Column gap="2">
-              <Text size="sm">
-                Your plan stays active until {periodEnd ?? 'the end of the paid period'}. After
-                that, paid features stop and your data remains available under the Starter limits.
-              </Text>
-              <Row gap="2">
-                <Button variant="danger" onPress={cancelAtPeriodEnd} isDisabled={busy !== null}>
-                  {busy === 'cancel' ? 'Scheduling…' : 'Confirm cancellation'}
-                </Button>
-                <Button variant="quiet" onPress={() => setConfirmCancel(false)}>
-                  Keep subscription
-                </Button>
-              </Row>
-            </Column>
+                return (
+                  <Column key={key} border padding="4" gap="2" style={SURFACE}>
+                    <Row justifyContent="space-between" alignItems="baseline" gap="2">
+                      <Text weight="bold">{target.name}</Text>
+                      <Text style={{ fontVariantNumeric: 'tabular-nums' }}>
+                        {formatUsd(priceCents)} once
+                      </Text>
+                    </Row>
+                    <Text size="sm" color="muted">
+                      {target.websiteLimit} websites · {formatEvents(target.eventsPerMonth)}{' '}
+                      events/month
+                    </Text>
+                    <Button
+                      variant="primary"
+                      isDisabled={!billing.configured || !available || busy !== null}
+                      onPress={() => startPurchase(purchase)}
+                    >
+                      {busy === key
+                        ? 'Opening…'
+                        : !available
+                          ? 'Upgrade not configured'
+                          : `Upgrade to ${target.name}`}
+                    </Button>
+                  </Column>
+                );
+              })}
+            </Grid>
           )}
         </Column>
       )}
 
-      {isOwner && (
+      {isOwner && !hasPaidPlan && (
         <Column gap="3">
-          <Row justifyContent="space-between" alignItems="baseline" gap="3" wrap="wrap">
-            <Text weight="bold">{isActive ? 'Change plan' : 'Choose a plan'}</Text>
-            {annualAvailable && (
-              <Row gap="2">
-                <Button
-                  variant={interval === 'monthly' ? 'primary' : 'quiet'}
-                  onPress={() => setInterval('monthly')}
-                >
-                  Monthly
-                </Button>
-                <Button
-                  variant={interval === 'annual' ? 'primary' : 'quiet'}
-                  onPress={() => setInterval('annual')}
-                >
-                  Annual
-                </Button>
-              </Row>
-            )}
-          </Row>
-
-          <Column gap="2">
-            <Row justifyContent="space-between" alignItems="baseline" gap="3" wrap="wrap">
-              <Text size="sm" color="muted">
-                Monthly traffic
-              </Text>
-              <Text size="sm" style={{ fontVariantNumeric: 'tabular-nums' }}>
-                Starter {formatTrafficEvents(getTrafficEvents('starter', effectiveTierIndex))} · Pro{' '}
-                {formatTrafficEvents(getTrafficEvents('pro', effectiveTierIndex))}
-              </Text>
-            </Row>
-            <input
-              type="range"
-              min={0}
-              max={TRAFFIC_TIERS.length - 1}
-              step={1}
-              value={effectiveTierIndex}
-              onChange={event => setTierIndex(Number(event.target.value))}
-              aria-label="Monthly traffic"
-              aria-valuetext={`${getTrafficEvents('starter', effectiveTierIndex).toLocaleString('en-US')} Starter events, ${getTrafficEvents('pro', effectiveTierIndex).toLocaleString('en-US')} Pro events`}
-              style={{
-                accentColor: 'var(--accent-text)',
-                background: `linear-gradient(to right, var(--accent-text) 0%, var(--accent-text) ${sliderPercent}%, var(--talivia-card-border) ${sliderPercent}%, var(--talivia-card-border) 100%)`,
-                borderRadius: 999,
-                height: 4,
-                width: '100%',
-              }}
-            />
-          </Column>
-
+          <Text weight="bold">Choose a lifetime plan</Text>
           <Grid columns={{ base: '1fr', md: 'repeat(2, minmax(0, 1fr))' }} gap="3">
             {PLANS.map(plan => {
-              const isCurrent =
-                isActive && currentPlan === plan.id && currentTierIndex === effectiveTierIndex;
-              const productAvailable = isBillingProductAvailable(
-                billing.availableProducts,
-                plan.id,
-                interval,
-                effectiveTierIndex,
-              );
-              const price = getTrafficDisplayPriceCents(plan.id, effectiveTierIndex, interval);
-              const annualPrice = getTrafficAnnualCents(plan.id, effectiveTierIndex);
-              const events = getTrafficEvents(plan.id, effectiveTierIndex);
+              const purchase: Purchase = { kind: 'plan', planId: plan.id };
+              const available = isPurchaseAvailable(billing.availableProducts, purchase);
+              const key = purchaseKey(purchase);
 
               return (
                 <Column key={plan.id} border padding="4" gap="2" style={SURFACE}>
                   <Row justifyContent="space-between" alignItems="baseline" gap="2">
                     <Text weight="bold">{plan.name}</Text>
                     <Text style={{ fontVariantNumeric: 'tabular-nums' }}>
-                      {formatUsd(price)}
+                      {formatUsd(plan.priceCents)} once
+                    </Text>
+                  </Row>
+                  <Text size="sm" color="muted">
+                    {plan.websiteLimit} websites · {formatEvents(plan.eventsPerMonth)} events/month
+                  </Text>
+                  <Button
+                    variant="primary"
+                    isDisabled={!billing.configured || !available || busy !== null}
+                    onPress={() => startPurchase(purchase)}
+                  >
+                    {busy === key
+                      ? 'Opening…'
+                      : !available
+                        ? 'Plan not configured'
+                        : `Choose ${plan.name}`}
+                  </Button>
+                </Column>
+              );
+            })}
+          </Grid>
+        </Column>
+      )}
+
+      {isOwner && (
+        <Column gap="3">
+          <Column gap="1">
+            <Text weight="bold">Capacity add-ons</Text>
+            <Text size="sm" color="muted">
+              {ADD_ON_PRICE_STATUS}: billed monthly alongside your one-time plan. Cancelling an
+              add-on never ends lifetime access.
+            </Text>
+          </Column>
+          <Grid columns={{ base: '1fr', md: 'repeat(2, minmax(0, 1fr))' }} gap="3">
+            {ADD_ONS.map(addOn => {
+              const isActive = activeAddOnIds.includes(addOn.id);
+              const purchase: Purchase = { kind: 'addon', addOnId: addOn.id };
+              const available = isPurchaseAvailable(billing.availableProducts, purchase);
+              const key = purchaseKey(purchase);
+              const cancelKey = `cancel-${addOn.id}`;
+
+              return (
+                <Column key={addOn.id} border padding="4" gap="2" style={SURFACE}>
+                  <Row justifyContent="space-between" alignItems="baseline" gap="2">
+                    <Text weight="bold">{addOn.name}</Text>
+                    <Text style={{ fontVariantNumeric: 'tabular-nums' }}>
+                      {formatUsd(addOn.priceCents)}
                       <Text as="span" size="sm" color="muted">
                         /mo
                       </Text>
                     </Text>
                   </Row>
                   <Text size="sm" color="muted">
-                    {plan.websiteLimit} website{plan.websiteLimit === 1 ? '' : 's'} ·{' '}
-                    {events.toLocaleString('en-US')} events/month
+                    {addOn.description}
                   </Text>
-                  <Text size="sm" color="muted">
-                    {interval === 'annual'
-                      ? `${formatUsd(annualPrice)} billed yearly`
-                      : 'Billed monthly'}
+                  <Text
+                    size="sm"
+                    color={isActive ? undefined : 'muted'}
+                    style={isActive ? { color: '#2dbf72' } : undefined}
+                  >
+                    {isActive ? 'Active' : 'Not active'}
                   </Text>
                   <Button
-                    variant={isCurrent ? 'quiet' : 'primary'}
-                    isDisabled={
-                      !billing.configured || isCurrent || !productAvailable || busy !== null
-                    }
-                    onPress={() => (isActive ? changePlan(plan.id) : startCheckout(plan.id))}
+                    variant={isActive ? 'quiet' : 'primary'}
+                    isDisabled={!billing.configured || (!isActive && !available) || busy !== null}
+                    onPress={() => (isActive ? cancelAddOn(addOn.id) : startPurchase(purchase))}
                   >
-                    {isCurrent
-                      ? 'Current plan'
-                      : !productAvailable
-                        ? 'Tier not configured'
-                        : isActive
-                          ? `Switch to ${plan.name}`
-                          : `Choose ${plan.name}`}
+                    {isActive
+                      ? busy === cancelKey
+                        ? 'Cancelling…'
+                        : 'Cancel add-on'
+                      : busy === key
+                        ? 'Opening…'
+                        : 'Buy add-on'}
                   </Button>
                 </Column>
               );
@@ -465,14 +530,15 @@ export function BillingSubscriptionPanel({
       )}
 
       <Column gap="2">
-        <Text weight="bold">Invoices</Text>
-        {billing.invoices.length === 0 ? (
+        <Text weight="bold">Receipts</Text>
+        {invoices.length === 0 ? (
           <Text size="sm" color="muted">
-            No invoices yet. Invoices appear here after the billing provider issues one.
+            No receipts yet. One-time purchases and add-on invoices appear here after the billing
+            provider issues one.
           </Text>
         ) : (
           <Column gap="2">
-            {billing.invoices.map(invoice => (
+            {invoices.map(invoice => (
               <Row
                 key={invoice.id}
                 justifyContent="space-between"
@@ -484,9 +550,11 @@ export function BillingSubscriptionPanel({
                 style={SURFACE}
               >
                 <Column gap="1">
-                  <Text size="sm">{formatDate(invoice.issuedAt) ?? invoice.issuedAt}</Text>
+                  <Text size="sm">
+                    {formatDate(invoice.issuedAt) ?? invoice.issuedAt ?? invoice.id}
+                  </Text>
                   <Text size="sm" color="muted">
-                    {invoice.status}
+                    {invoice.status ?? 'issued'}
                   </Text>
                 </Column>
                 <Row gap="3" alignItems="baseline">
@@ -500,7 +568,7 @@ export function BillingSubscriptionPanel({
                       rel="noreferrer"
                       style={{ color: 'var(--accent-text)' }}
                     >
-                      View invoice
+                      View receipt
                     </a>
                   ) : (
                     <Text size="sm" color="muted">

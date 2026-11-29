@@ -45,11 +45,17 @@ human action.
 
 ## R4 — Money
 
-- [x] Checkout, webhook, entitlement, portal, and cancellation code is tested.
-- [ ] Dodo test-mode checkout for both plans and both intervals.
+- [x] Checkout, webhook, entitlement, portal, and add-on cancellation code is
+  tested locally for the lifetime model.
+- [ ] Dodo test-mode checkout for each lifetime plan and each forward tier
+  upgrade completes and grants the matching entitlement.
 - [ ] Signed webhook unlocks the workspace; a replay changes nothing.
-- [ ] Portal shows the real subscription; cancellation keeps access until the
-  period ends.
+- [ ] Monthly add-on purchase is confirmed by a paid provider event and
+  cancellation keeps capacity until the add-on period ends.
+- [ ] Portal shows the real add-on invoices; lifetime plans show no recurring
+  plan charge.
+- [ ] Add-on prices are supported by measured cost in
+  `docs/PRICING_ECONOMICS.md` before they are sold live.
 
 ## R5 — Trust
 

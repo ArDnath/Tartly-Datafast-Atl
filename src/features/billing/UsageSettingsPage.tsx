@@ -1,12 +1,30 @@
 'use client';
 
-import { Column, Grid, Heading, Row, Text } from '@talivia/react-zen';
 import { useQuery } from '@tanstack/react-query';
 import Link from '@/components/common/Link';
+import {
+  SettingsActions,
+  SettingsButton,
+  SettingsGrid,
+  SettingsHeader,
+  SettingsMeter,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+  SettingsSeparator,
+} from '@/components/common/SettingsUI';
 import { useApi } from '@/components/hooks';
-import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
 import { BillingSubscriptionPanel } from '@/features/billing/components/BillingSubscriptionPanel';
-import { formatUsd } from '@/lib/plans';
+import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
+import {
+  type AddOnId,
+  applyAddOnsToPlan,
+  formatEvents,
+  formatUsd,
+  getPlan,
+  getPlanOrNull,
+  isAddOnId,
+} from '@/lib/plans';
 import type { UsageMeter } from '@/lib/usage';
 
 interface WorkspaceUsageResponse {
@@ -16,9 +34,8 @@ interface WorkspaceUsageResponse {
   plan: {
     id: string;
     name: string;
-    monthlyPriceCents: number;
-    annualPriceCents: number;
-    currency: string;
+    priceCents?: number;
+    currency?: string;
     websiteLimit: number;
     memberLimit: number;
     eventsPerMonth: number;
@@ -26,12 +43,10 @@ interface WorkspaceUsageResponse {
     replaySessionsPerMonth: number;
     features: readonly string[];
   };
-  trafficTierIndex: number | null;
-  subscriptionStatus: string;
-  active: boolean;
+  addOnIds?: readonly string[];
+  addOns?: readonly { addOnId?: string; active?: boolean; status?: string }[];
   setup: boolean;
-  periodStart: string;
-  periodEnd: string;
+  active: boolean;
   resetAt: string;
   events: UsageMeter;
   replays: UsageMeter;
@@ -39,17 +54,13 @@ interface WorkspaceUsageResponse {
   members: { used: number; limit: number };
 }
 
-const SURFACE = {
-  background: 'var(--talivia-card-background)',
-  borderColor: 'var(--talivia-card-border)',
-  borderRadius: 20,
-} as const;
+type MeterTone = 'default' | 'good' | 'warn' | 'danger';
 
-const STATUS_COPY: Record<UsageMeter['status'], { label: string; color: string }> = {
-  ok: { label: 'Healthy', color: '#2dbf72' },
-  warning: { label: '80% used', color: 'var(--accent-text)' },
-  grace: { label: 'Grace period', color: 'var(--accent-text)' },
-  limit: { label: 'Ingestion paused', color: '#ff6b6b' },
+const STATUS_COPY: Record<UsageMeter['status'], { label: string; tone: MeterTone }> = {
+  ok: { label: 'Healthy', tone: 'good' },
+  warning: { label: '80% used', tone: 'warn' },
+  grace: { label: 'Grace period', tone: 'warn' },
+  limit: { label: 'Ingestion paused', tone: 'danger' },
 };
 
 function formatNumber(value: number) {
@@ -65,6 +76,21 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+function activeAddOnIdsFor(usage: WorkspaceUsageResponse): AddOnId[] {
+  const ids: string[] = [...(usage.addOnIds ?? [])];
+
+  for (const addOn of usage.addOns ?? []) {
+    if (
+      addOn?.addOnId &&
+      (addOn.active === true || addOn.status === 'ACTIVE' || addOn.status === 'LIFETIME')
+    ) {
+      ids.push(addOn.addOnId);
+    }
+  }
+
+  return [...new Set(ids)].filter(isAddOnId);
+}
+
 export function UsageBar({
   label,
   meter,
@@ -75,76 +101,28 @@ export function UsageBar({
   unit: string;
 }) {
   const status = STATUS_COPY[meter.status];
-  const width = meter.included ? Math.max(meter.used > 0 ? 2 : 0, meter.percent) : 0;
+  const description = meter.included
+    ? meter.status === 'limit'
+      ? 'Billable ingestion is paused until the period resets. Your dashboard and exports still work.'
+      : meter.status === 'grace'
+        ? `Allowance reached. ${formatNumber(Math.max(0, meter.hardLimit - meter.used))} grace ${unit} left before ingestion pauses.`
+        : `${formatNumber(meter.remaining)} ${unit} remaining before the 100% notice.`
+    : 'Replay needs a lifetime plan that includes it, or the replay add-on.';
 
   return (
-    <Column gap="2">
-      <Row justifyContent="space-between" alignItems="baseline" gap="3" wrap="wrap">
-        <Text weight="bold">{label}</Text>
-        <Text
-          size="sm"
-          color={meter.status === 'ok' ? 'muted' : undefined}
-          style={{ color: meter.status === 'ok' ? undefined : status.color }}
-        >
-          {meter.included
-            ? `${formatNumber(meter.used)} / ${formatNumber(meter.limit)} ${unit}`
-            : 'Not included in this plan'}
-        </Text>
-      </Row>
-      <div
-        role="progressbar"
-        aria-label={label}
-        aria-valuemin={0}
-        aria-valuemax={meter.included ? meter.limit : 0}
-        aria-valuenow={meter.included ? Math.min(meter.used, meter.limit) : 0}
-        style={{
-          background: 'var(--surface-subtle)',
-          borderRadius: 999,
-          height: 8,
-          overflow: 'hidden',
-        }}
-      >
-        <div
-          style={{
-            background: status.color,
-            borderRadius: 999,
-            height: '100%',
-            transition: 'width 320ms ease-in-out',
-            width: `${width}%`,
-          }}
-        />
-      </div>
-      <Row justifyContent="space-between" gap="3" wrap="wrap">
-        <Text size="sm" color="muted">
-          {meter.included
-            ? meter.status === 'limit'
-              ? 'Billable ingestion is paused until the period resets. Your dashboard and exports still work.'
-              : meter.status === 'grace'
-                ? `Allowance reached. ${formatNumber(Math.max(0, meter.hardLimit - meter.used))} grace ${unit} left before ingestion pauses.`
-                : `${formatNumber(meter.remaining)} ${unit} remaining before the 100% notice.`
-            : 'Replay is a Pro feature.'}
-        </Text>
-        <Text size="sm" style={{ color: status.color }}>
-          {meter.included ? status.label : 'Upgrade required'}
-        </Text>
-      </Row>
-    </Column>
-  );
-}
-
-function LimitRow({ label, used, limit }: { label: string; used: number; limit: number }) {
-  const remaining = Math.max(0, limit - used);
-
-  return (
-    <Row justifyContent="space-between" alignItems="baseline" gap="3">
-      <Text color="muted">{label}</Text>
-      <Text style={{ fontVariantNumeric: 'tabular-nums' }}>
-        {formatNumber(used)} / {formatNumber(limit)}
-        <Text as="span" size="sm" color="muted">
-          {`  ·  ${formatNumber(remaining)} left`}
-        </Text>
-      </Text>
-    </Row>
+    <SettingsMeter
+      label={label}
+      value={meter.included ? Math.min(meter.used, meter.limit) : 0}
+      max={meter.included ? meter.limit : 1}
+      valueText={
+        meter.included
+          ? `${formatNumber(meter.used)} / ${formatNumber(meter.limit)} ${unit}`
+          : 'Not included in this plan'
+      }
+      description={description}
+      status={meter.included ? status.label : 'Upgrade required'}
+      tone={meter.included ? status.tone : 'warn'}
+    />
   );
 }
 
@@ -160,139 +138,152 @@ export function UsageSettingsPage() {
   });
 
   if (workspaceLoading) {
-    return <Text color="muted">Loading plan and usage…</Text>;
+    return <p style={{ color: 'var(--text-muted)', margin: 0 }}>Loading plan and usage…</p>;
   }
 
   if (!workspaceId || !activeWorkspace) {
     return (
-      <Column gap="3">
-        <Heading size="lg">Plan and usage</Heading>
-        <Text color="muted">Create or select a workspace to see its plan and usage.</Text>
-      </Column>
+      <SettingsPage>
+        <SettingsHeader
+          eyebrow="Workspace"
+          title="Plan and usage"
+          description="Create or select a workspace to see its plan and usage."
+        />
+      </SettingsPage>
     );
   }
 
   if (usageQuery.isLoading) {
-    return <Text color="muted">Loading plan and usage…</Text>;
+    return <p style={{ color: 'var(--text-muted)', margin: 0 }}>Loading plan and usage…</p>;
   }
 
   if (usageQuery.error || !usageQuery.data) {
     return (
-      <Column gap="3">
-        <Heading size="lg">Plan and usage</Heading>
-        <Text color="muted">
+      <SettingsPage>
+        <SettingsHeader eyebrow="Workspace" title="Plan and usage" />
+        <p style={{ color: 'var(--text-muted)', margin: 0 }}>
           {usageQuery.error instanceof Error
             ? usageQuery.error.message
             : 'Could not load usage for this workspace.'}
-        </Text>
-      </Column>
+        </p>
+      </SettingsPage>
     );
   }
 
   const usage = usageQuery.data;
   const isPaid = usage.active;
-  const isPro = usage.plan.id === 'pro';
   const isSetup = usage.setup;
+  const activeAddOns = activeAddOnIdsFor(usage);
+  const configuredPlan = getPlanOrNull(usage.plan?.id) ?? getPlan('solo');
+  const effectivePlan = applyAddOnsToPlan(configuredPlan, activeAddOns);
+  const priceCents = usage.plan?.priceCents ?? configuredPlan.priceCents;
 
   return (
-    <Column gap="5">
-      <Column gap="1">
-        <Row justifyContent="space-between" alignItems="baseline" gap="3" wrap="wrap">
-          <Heading size="lg">Plan and usage</Heading>
-          <Text size="sm" color="muted">
-            {isSetup ? 'No active subscription' : `Resets ${formatDate(usage.resetAt)}`}
-          </Text>
-        </Row>
-        <Text color="muted">
-          Usage is counted from accepted events only. Bots, rejected requests, duplicates, and
-          performance beacons never consume allowance.
-        </Text>
-      </Column>
+    <SettingsPage>
+      <SettingsHeader
+        eyebrow="Workspace"
+        title="Plan and usage"
+        description="Usage is counted from accepted events only. Bots, rejected requests, duplicates, and performance beacons never consume allowance."
+        actions={
+          <SettingsButton variant="primary" render={<Link href="/pricing" />}>
+            {isSetup ? 'Choose a plan' : 'Compare plans'}
+          </SettingsButton>
+        }
+      />
 
-      <Grid columns={{ base: '1fr', md: 'repeat(2, minmax(0, 1fr))' }} gap="3">
-        <Column border padding="4" gap="2" style={SURFACE}>
-          <Text size="sm" color="muted">
-            Current plan
-          </Text>
-          <Row alignItems="baseline" gap="2">
-            <Text size="xl" weight="bold">
-              {usage.plan.name}
-            </Text>
-            <Text color="muted">{formatUsd(usage.plan.monthlyPriceCents)}/mo</Text>
-          </Row>
-          <Text size="sm" color="muted">
-            {isPaid
-              ? `Subscription ${usage.subscriptionStatus}.`
-              : 'No active subscription. Choose a plan to start collecting events.'}
-          </Text>
-          <Link
-            href="/pricing"
-            style={{
-              alignSelf: 'flex-start',
-              background: 'var(--accent-text)',
-              border: '1px solid #f2b4cb',
-              borderRadius: 10,
-              color: '#141414',
-              fontWeight: 600,
-              marginTop: 4,
-              padding: '8px 14px',
-              textDecoration: 'none',
-            }}
-          >
-            {isSetup ? 'Choose a plan' : isPro ? 'Compare plans' : 'Upgrade to Pro'}
-          </Link>
-        </Column>
+      <SettingsGrid>
+        <SettingsSection title="Current plan">
+          <SettingsRow label="Plan" value={configuredPlan.name} />
+          <SettingsRow label="Price" value={`${formatUsd(priceCents)} once`} />
+          <SettingsRow
+            label="Payment"
+            value={isPaid ? 'Confirmed · lifetime access' : 'No lifetime payment confirmed'}
+          />
+          <SettingsRow
+            label="Included events"
+            value={`${formatEvents(effectivePlan.eventsPerMonth)} / month`}
+          />
+          <SettingsRow
+            label="Usage period"
+            value={isSetup ? 'Choose a plan to start' : `Resets ${formatDate(usage.resetAt)}`}
+          />
+        </SettingsSection>
 
-        <Column border padding="4" gap="3" style={SURFACE}>
-          <Text size="sm" color="muted">
-            Workspace limits
-          </Text>
+        <SettingsSection title="Workspace limits">
           <LimitRow label="Websites" used={usage.websites.used} limit={usage.websites.limit} />
           <LimitRow label="Members" used={usage.members.used} limit={usage.members.limit} />
-          <Text size="sm" color="muted">
-            {usage.plan.retentionDays}-day analytics retention
-            {usage.plan.replaySessionsPerMonth
-              ? ` · ${usage.plan.replaySessionsPerMonth.toLocaleString('en-US')} replays / month`
-              : ' · Replay not included'}
-          </Text>
-        </Column>
-      </Grid>
+          <SettingsRow label="Retention" value={`${configuredPlan.retentionDays} days`} />
+          <SettingsRow
+            label="Replay sessions"
+            value={
+              effectivePlan.replaySessionsPerMonth > 0
+                ? `${formatEvents(effectivePlan.replaySessionsPerMonth)} / month`
+                : 'Not included'
+            }
+            description={
+              effectivePlan.replayRetentionDays > 0
+                ? `${effectivePlan.replayRetentionDays}-day replay retention`
+                : 'Session replay is not part of this plan'
+            }
+          />
+          {activeAddOns.length > 0 && (
+            <SettingsRow
+              label="Add-ons"
+              value={activeAddOns.length === 1 ? '1 active' : `${activeAddOns.length} active`}
+              description="Add-on capacity is already included in the figures above."
+            />
+          )}
+        </SettingsSection>
+      </SettingsGrid>
 
-      <Column border padding="4" gap="4" style={SURFACE}>
+      <SettingsSection title="Usage this period">
         <UsageBar
-          label={isSetup ? 'Billable events (subscription required)' : 'Billable events'}
+          label={isSetup ? 'Billable events (lifetime plan required)' : 'Billable events'}
           meter={usage.events}
           unit="events"
         />
-        <div style={{ borderTop: '1px solid #ffffff0d' }} />
+        <SettingsSeparator />
         <UsageBar label="Replay sessions" meter={usage.replays} unit="sessions" />
-      </Column>
+      </SettingsSection>
 
       <BillingSubscriptionPanel
         workspaceId={workspaceId}
         role={usage.role}
-        currentPlanId={usage.plan.id}
+        currentPlanId={configuredPlan.id}
       />
 
-      <Column gap="2">
-        <Text weight="bold">What happens next</Text>
-        {isSetup && (
-          <Text size="sm" color="muted">
-            Billable ingestion is paused until you choose Starter or Pro. Your dashboards, reports,
-            and exported data remain available.
-          </Text>
-        )}
-        <Text size="sm" color="muted">
-          At 80% you get an in-app notice. At 100% the grace allowance starts. When the grace
-          allowance ends, billable ingestion pauses until {formatDate(usage.resetAt)}; analytics,
-          reports, and exports stay available and nothing is deleted. There is no automatic overage
-          charge.
-        </Text>
-        <Text size="sm" color="muted">
-          Need more headroom before the reset? Compare the two plans on the pricing page. Plan
-          changes require an active billing subscription.
-        </Text>
-      </Column>
-    </Column>
+      <SettingsSection title="What happens next">
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>
+          {isSetup
+            ? 'Billable ingestion is paused until a lifetime payment is confirmed. Your dashboards, reports, and exported data remain available.'
+            : `At 80% you get an in-app notice. At 100% the grace allowance starts. When the grace allowance ends, billable ingestion pauses until ${formatDate(usage.resetAt)}; analytics, reports, and exports stay available and nothing is deleted. There is no automatic overage charge.`}
+        </p>
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>
+          Need more headroom before the reset? Buy a capacity add-on below or compare lifetime plans
+          on the pricing page.
+        </p>
+        <SettingsActions>
+          <SettingsButton render={<Link href="/pricing" />}>Compare plans</SettingsButton>
+        </SettingsActions>
+      </SettingsSection>
+    </SettingsPage>
+  );
+}
+
+function LimitRow({ label, used, limit }: { label: string; used: number; limit: number }) {
+  const remaining = Math.max(0, limit - used);
+
+  return (
+    <SettingsRow
+      label={label}
+      value={
+        <span>
+          {formatNumber(used)} / {formatNumber(limit)}
+          <span
+            style={{ color: 'var(--text-muted)' }}
+          >{`  ·  ${formatNumber(remaining)} left`}</span>
+        </span>
+      }
+    />
   );
 }

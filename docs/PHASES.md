@@ -7,7 +7,7 @@
   `.github/rulesets/main-protection.json`)
 - **Upstream:** <https://github.com/talivia-group/talivia> (MIT, `upstream`),
   forked locally at `/home/ariyaman/Dev/fight/efforts/revenuelens`
-- **Last updated:** 2026-11-16
+- **Last updated:** 2026-11-29
 - **Current phase:** production-readiness phase **PR-0** in
   [`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md). All product phases
   0–12 are implemented and deployed; the remaining work is release gates R1–R7.
@@ -45,6 +45,65 @@
 
 Append-only. Newest first. Every entry states what was proven, what remains
 **UNVERIFIED**, and what was **N/A**. Do not edit old entries; add a new one.
+
+## 2026-11-29 — Upgrade settings UI with `@ui-sdk` and neutralize app-shell pink
+
+- Extended the shared settings kit in `src/components/common/SettingsUI.tsx`
+  and `SettingsUI.module.css` with `SettingsCombobox`, `SettingsSwitch`,
+  `SettingsMeter`, `SettingsSeparator`, and `SettingsStat`. Existing settings
+  pages already used the shared kit; this slice finishes the remaining raw
+  controls instead of introducing a second design system.
+- `TimezoneSetting`, `LanguageSetting`, and `DateRangeSetting` now use
+  `@ui-sdk` combobox/button parts while keeping the custom date-range picker.
+  `UsageSettingsPage`, `ActivationSettingsPage`, and
+  `PlatformAdminSettingsPage` now use the shared meter, stat, separator, and
+  stack parts instead of ad-hoc progress bars, totals, and rules.
+- `src/app/global.css`: hardcoded pink selection, popover, navigation, and
+  session-activity states are scoped to `.talivia-app-shell` and replaced with
+  neutral surface/border/text tokens. Marketing blush, docs blush, onboarding,
+  the 404 page, and the wordmark gradient are unchanged.
+- Added `src/components/common/SettingsUI.test.tsx` and the jsdom popover/
+  observer stubs in `src/test/setup.ts` so the new parts are exercised, not
+  only rendered.
+
+Proof (commands actually run; heavy checks serialized for system resources):
+
+- `pnpm exec vitest run src/components/common/SettingsUI.test.tsx` → 3 passed.
+  After adding the accessible-name assertion it was rerun → 3 passed.
+- One deliberate break of the `SettingsSwitch` callback made the callback test
+  fail as expected; the handler was restored immediately. Break caught: 1/1.
+- `pnpm exec vitest run --maxWorkers=1` → 244 files, 1,250 tests passed,
+  1 skipped. This run preceded the final assertion, which the targeted rerun
+  covers.
+- `pnpm gate:typecheck` → exit 0; `pnpm gate:format` → 1,514 files, no fixes;
+  `pnpm gate:lint` → exit 0 with one pre-existing `useOptionalChain` warning
+  in `src/features/auth/server/google/config.ts` and two pre-existing
+  `noUselessConstructor` infos in `src/test/setup.ts`; `pnpm gate:docs` → plan
+  facts match; `pnpm gate:deploy` → 17/17 smoke tests pass.
+- The first `pnpm gate:build` was interrupted by a harness restart and left no
+  `BUILD_ID`. A clean rerun compiled in 38.9s, ran `postbuild`, and produced
+  `BUILD_ID=q5j8to6dwoGWzQhKgRCVD` (`/tmp/opencode/gate-build-settings.log`).
+
+**UNVERIFIED:** no in-browser visual QA. The desktop browser was disconnected
+on retry, the local server was down (`curl` code 000), and there is no signed-in
+session. Human action: connect the browser, start the app with auth, and inspect
+`/app/settings` and `/app` to confirm the neutral selected states and the new
+control styling. No `/apps` route exists in the route tree, so the owner's
+"apps route" was interpreted as `/app`; provide the exact URL if another route
+was meant.
+
+**N/A:** no API, schema, migration, tenant read/write, auth, billing, or
+deployment topology change; the mandatory backend/scale skills' REST, BOLA,
+SQL, cache, queue, hot-path, and 1M-RPS items do not apply to this UI-only
+slice. No new dependency was added.
+
+Gate ticks: architecture N/A (UI only); validation/data N/A; security/tenancy
+N/A (no data access); reliability/cost N/A (no external calls or storage);
+tests/proof [x]; docs proof [x]; blockers labelled **UNVERIFIED** [x]. Delivery
+was not branched, committed, or PR'd because the working tree already contains
+extensive unrelated user work; stage only the files listed above after visual
+sign-off. Next step: complete the human visual check, then commit on
+`feature/pr-0-settings-ui-sdk` and open the PR required by `AGENTS.md`.
 
 ## 2026-11-25 — Land the two green dependency PRs and deploy main
 
@@ -4326,3 +4385,150 @@ Still blocked / open:
   browser replay playback, production load (R7) and a live pentest remain
   UNVERIFIED.
 - Verdict remains **NOT READY TO CHARGE CUSTOMERS** (R4–R7 open).
+
+## 2026-11-29 — Remove in-app paywall screens
+
+Scope (owner decision): the paywall shown inside the signed-in `/app` shell is
+removed. Public marketing/landing pricing and `/checkout` stay unchanged.
+
+- Deleted `AppBillingGate.tsx`, `BillingPaywall.tsx` (+ CSS/test), and
+  `PaymentConfirmation.tsx` (+ CSS). `App.tsx` now renders `UsageBanner` and
+  the page content directly; no billing query blocks `/app`.
+- Removed the in-app Upgrade pill (`TopNav.tsx`, `.app-upgrade` CSS), the
+  payment-dependent tracker reminder check, and the "events start after
+  checkout" onboarding message plus the `requiresPayment` field from the
+  install-verify endpoint.
+- Kept platform billing, `/api/billing/access`, checkout handoff, plan config
+  and server-side entitlement/quota enforcement. Those still gate ingestion,
+  replay and paid features; this change only removes the in-app screens.
+- Evidence: `pnpm typecheck` passed; 16 targeted test files / 66 tests passed;
+  Biome format clean on all changed files. `pnpm gate:format` remains red on
+  the pre-existing untracked `PricingPlans.tsx`, which was left untouched.
+
+## 2026-11-29 — Lifetime pricing facts, docs, OpenAPI, and non-billing copy (scoped)
+
+Scope: the owner's 2026-11-29 decision replaces the two monthly plans with three
+one-time lifetime plans, proposed monthly add-ons, and one-time tier upgrades.
+This session changed only the scoped fact/doc/spec/copy files. `src/lib/plans.ts`,
+billing handlers/services, and other agents' UI files were left untouched. No
+commit, push, checkout, or reset was performed.
+
+What changed:
+
+- `src/lib/plans.test.ts`: rewritten for `solo/studio/agency`, one-time prices,
+  add-ons, upgrades, guards against the removed monthly/annual/traffic helpers.
+- `src/lib/plan-facts.ts` + test: generated block now renders lifetime prices,
+  limits and features, PROPOSED / UNVERIFIED add-ons, and one-time upgrade
+  differences from `src/lib/plans.ts`; retired monthly/annual rows are rejected.
+- `scripts/check-plan-facts.ts`: comment clarifies the generated block's scope.
+- `docs/PRICING_ECONOMICS.md`: rewritten for the lifetime model. The retired
+  78–83% monthly margin claim is withdrawn; the margin status is UNVERIFIED
+  until measured cost is recorded. `pnpm docs:check --write` regenerated the
+  block.
+- `AGENTS.md`: commercial-model section replaced with the 2026-11-29 lifetime
+  decision; all other rules and MIT/licence wording preserved.
+- `docs/PRODUCTION_READINESS.md`: R4 pass condition and PR-2 tasks re-scoped to
+  lifetime plans, forward upgrades, add-on cancellation and cost proof.
+- `docs/PLATFORM_BILLING.md`: rewritten around discriminated purchases,
+  `workspace_addon`, one-time upgrades, and the two separate payment contexts.
+- `openapi.yaml`: checkout takes the `plan`/`upgrade`/`addon` purchase union and
+  returns `{url,sessionId}`; `/api/billing/cancel` takes `{workspaceId,addOnId}`;
+  `/api/billing/change-plan` and monthly/annual/traffic-tier schemas removed.
+  No fabricated success examples were added.
+- `src/features/docs/llms.ts`, `alternatives-content.ts`, `FaqSection.tsx`, and
+  `HeroSection.tsx`: our prices, limits, and upgrade values are derived from
+  `src/lib/plans.ts`; add-on prices labelled proposed/UNVERIFIED; platform
+  billing and customer analytics integrations stated as separate contexts.
+
+Verification (exact commands run, results):
+
+- `pnpm docs:check --write` → regenerated the plan-facts block.
+- `pnpm gate:docs` → `docs:check: plan facts match src/lib/plans.ts.` (run twice, both pass).
+- `pnpm exec vitest run src/lib/plans.test.ts src/lib/plan-facts.test.ts --maxWorkers=2` → 2 files, 16 tests passed.
+- `pnpm exec vitest run src/lib/plans.test.ts src/lib/plan-facts.test.ts src/features/docs/llms.test.ts --maxWorkers=2` → 19 passed, 1 failed. The failure is the stale `src/features/docs/llms.test.ts` assertion for retired Starter/Pro monthly prices; that test file was outside this session's allowed edit list.
+- `pnpm exec tsc --noEmit` → non-zero. All reported errors are in in-flight billing/analytics files, stale `.next` types for the removed `change-plan` route, or `scripts/dodo-billing-setup.ts`; none are in the scoped files.
+- `pnpm exec biome format <the 8 scoped TS/TSX files>` → clean after `biome format --write` on four of them.
+- `pnpm exec biome format --write docs/PRICING_ECONOMICS.md docs/PRODUCTION_READINESS.md docs/PLATFORM_BILLING.md` → fixed 3 files; `pnpm exec biome format` on all 13 scoped files (5 markdown + 8 TS/TSX) → clean; `git diff --check` on scoped files → clean. `pnpm gate:docs` still passes after formatting because the generated block is compared whitespace-insensitively.
+- `"$HOME/.rbenv/versions/3.4.4/bin/ruby" -ryaml -e '...'` → `openapi.yaml` parses (18 paths).
+
+Blocked and UNVERIFIED:
+
+- R4 remains BLOCKED: no Dodo credentials, product IDs, or caller IP allowlist; earlier attempts returned `IP_ADDRESS_NOT_ALLOWED`. No live checkout, portal, webhook, or browser verification was performed in this session.
+- Add-on prices are PROPOSED / UNVERIFIED: no measured incremental infrastructure cost is recorded; live sale is blocked on that proof.
+- `src/features/docs/llms.test.ts` still asserts the retired two-plan copy and must be updated by its owner before the full gate is green.
+- Typecheck failures from in-flight backend/UI work are unrelated to this scope and were not edited here.
+- `pnpm gate` was not run; no commit or push was made.
+
+## 2026-11-29 — Lifetime plans and capacity add-ons across product surfaces
+
+Scope: completed the owner's 2026-11-29 commercial model end to end across
+landing, `/pricing`, checkout, `/app` navigation, `/app/settings/billing`,
+billing services, schema and contract. Work stayed on
+`feature/PR-2-lifetime-plans-and-addons`, branched from HEAD `e301309` because
+`main` was behind and the tree contained extensive unrelated user work. No
+commit, push or pull request was made.
+
+What changed:
+
+- `src/lib/plans.ts` is the single source for Solo `$99`, Studio `$199` and
+  Agency `$399` lifetime plans, their limits/retention/replay, capacity add-ons,
+  one-time tier upgrades and `ADD_ON_PRICE_STATUS = 'PROPOSED / UNVERIFIED'`.
+  No plan limit or price is hardcoded in a component.
+- Platform billing now accepts a discriminated `plan | upgrade | addon`
+  purchase. Lifetime plans cannot be cancelled; `/api/billing/cancel` cancels a
+  monthly add-on only. Add-on capacity requires a paid provider event, not just
+  `subscription.active`. Signed checkout metadata and amount checks bind
+  entitlements when Dodo's `payment.succeeded` payload omits `product_id`.
+- `openapi.yaml`, `scripts/dodo-billing-setup.ts`, Prisma schema and migration
+  `20261129130000_lifetime_plans_and_addons` match the new model. Legacy
+  `starter`/`pro` rows map to `solo`/`studio`.
+- Landing pricing teaser, standalone `/pricing`, `CheckoutHandoff`, billing
+  settings and usage settings now show lifetime content only. Top-nav logout
+  uses `/logout`; the bottom-corner Upgrade link uses
+  `/app/settings/billing`. Stale monthly-plan copy was removed from customer
+  docs and UI copy.
+- QA found a legacy local workspace showing its historical `$7.99` payment as
+  the Solo plan price. `BillingSubscriptionPanel` now shows the authoritative
+  `$99.00 one-time plan price` and, only when different, a separate factual
+  `Your confirmed payment: $7.99.` line. A focused component test covers it.
+
+Verification (exact commands run, results):
+
+- `pnpm gate` → PASS. Log: `/tmp/opencode/lifetime-gate-final.log`. Format,
+  lint, typecheck, docs check, 17/17 deploy smoke tests and production build
+  all passed. Build compiled in 78s and `postbuild` completed.
+- Full suite: `245 passed | 1 skipped` test files and `1294 passed | 1 skipped`
+  tests.
+- Focused `BillingSubscriptionPanel.test.tsx` → 1/1 pass; earlier targeted
+  plan/pricing tests → 4 files, 42 tests passed.
+- Migration applied to local `localhost:5433` database. `node
+  scripts/local-smoke.mjs` passed after migration: register → workspace →
+  website → event → stats `1/1/1` and install reminder verified.
+- Browser QA with `agent-browser` passed on desktop 1440×1000 and mobile
+  390×844: `/pricing` showed the three lifetime prices, limits, add-ons and
+  `PROPOSED / UNVERIFIED`; no console/page errors and no mobile horizontal
+  overflow. Screenshots: `/tmp/opencode/pricing-desktop.png`,
+  `/tmp/opencode/pricing-mobile.png`.
+- Final dev-server QA after the legacy-price fix: `/app/settings/billing`
+  showed `$99.00 one-time plan price`, the separate `$7.99` confirmed payment,
+  add-on prices with `PROPOSED / UNVERIFIED`, and disabled checkout controls.
+  `/app` exposed `Logout -> /logout` and `Upgrade -> /app/settings/billing`.
+  No page errors were reported. Browser sessions and test servers were stopped
+  afterwards; final available memory was about 4.0 Gi.
+
+Blocked and UNVERIFIED:
+
+- R4 remains BLOCKED: no Dodo credentials, product IDs or caller IP allowlist.
+  Live checkout, portal, webhook confirmation, cancellation and add-on purchase
+  are UNVERIFIED. `/checkout` honestly showed payments unavailable and no
+  charge.
+- Add-on prices remain PROPOSED / UNVERIFIED until measured incremental
+  infrastructure cost is recorded in `docs/PRICING_ECONOMICS.md`. Live sale is
+  blocked on that proof.
+- The two pricing screenshots were captured but not visually inspected by this
+  model; human visual review is UNVERIFIED.
+- A scoped local commit follows this record; no push, pull request or CI run was made.
+
+Next step: visually review the saved screenshots, commit only the scoped
+lifetime-plan changes, push and open a PR. Live R4 proof needs Dodo test
+credentials/product IDs/IP allowlist and the add-on cost proof.

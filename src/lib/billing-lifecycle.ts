@@ -12,6 +12,7 @@ export const BILLING_LIFECYCLE_STATUSES = [
   'INCOMPLETE',
   'TRIALING',
   'ACTIVE',
+  'LIFETIME',
   'PAST_DUE',
   'SUSPENDED',
   'CANCELLED',
@@ -20,7 +21,8 @@ export const BILLING_LIFECYCLE_STATUSES = [
 
 export type BillingLifecycleStatus = (typeof BILLING_LIFECYCLE_STATUSES)[number];
 
-export type BillingInterval = 'monthly' | 'annual';
+/** Lifetime plans are paid once. Monthly is used only for capacity add-ons. */
+export type BillingInterval = 'lifetime' | 'monthly';
 
 /** Provider statuses documented by Dodo Payments (fetched 2026-11-05). */
 export type DodoSubscriptionStatus =
@@ -141,6 +143,9 @@ export function billingSubscriptionHasAccess(
   const confirmed = Boolean(subscription.paymentConfirmedAt);
 
   switch (subscription.lifecycleStatus) {
+    case 'LIFETIME':
+      // Perpetual access: no renewal, period end, or cancellation applies.
+      return confirmed;
     case 'ACTIVE':
     case 'TRIALING':
       return confirmed;

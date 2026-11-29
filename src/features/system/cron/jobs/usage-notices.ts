@@ -1,7 +1,7 @@
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import { sendUsageNoticeEmail, type UsageNoticeEmail } from '@/lib/email';
 import { getPublicOrigin } from '@/lib/get-base-url';
-import { getPlan, getPlanOrNull, resolvePlanForTrafficTier } from '@/lib/plans';
+import { applyAddOnsToPlan, getPlan, getPlanOrNull } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { EVENT_GRACE, getUsagePeriodRange, getUsageStatus } from '@/lib/usage';
 
@@ -68,13 +68,16 @@ export async function runUsageNoticeJob({
           platformSubscription: {
             select: {
               planId: true,
-              trafficTierIndex: true,
               lifecycleStatus: true,
               cancelAtPeriodEnd: true,
               currentPeriodEnd: true,
               paymentConfirmedAt: true,
               pastDueEndsAt: true,
             },
+          },
+          addOns: {
+            where: { status: 'active' },
+            select: { addOnId: true },
           },
           owner: {
             select: { username: true, deletedAt: true, suspendedAt: true },
@@ -114,9 +117,9 @@ export async function runUsageNoticeJob({
     }
 
     const planId = subscription?.planId ?? workspace.planId;
-    const plan = resolvePlanForTrafficTier(
-      getPlanOrNull(planId) || getPlan('starter'),
-      subscription?.trafficTierIndex,
+    const plan = applyAddOnsToPlan(
+      getPlanOrNull(planId) || getPlan('solo'),
+      workspace.addOns?.map(addOn => addOn.addOnId) ?? [],
     );
     const status = getUsageStatus(period.eventsCount, plan.eventsPerMonth, EVENT_GRACE);
 

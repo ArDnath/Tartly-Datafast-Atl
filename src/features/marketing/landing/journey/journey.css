@@ -95,23 +95,6 @@
   color: var(--rj-signal);
 }
 
-.landing-root .rj-head-underline {
-  display: block;
-  width: clamp(190px, 27vw, 326px);
-  height: auto;
-  margin: 0.9rem auto 0;
-  overflow: visible;
-  color: var(--rj-signal);
-}
-
-.landing-root .rj-head-underline path {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.6;
-  stroke-linecap: round;
-  stroke-dasharray: 1;
-}
-
 /* ------------------------------------------------------------------------- */
 /* Rail and steps                                                            */
 /* ------------------------------------------------------------------------- */
@@ -128,30 +111,22 @@
   min-width: 0;
 }
 
-.landing-root .rj-rail-line {
-  position: absolute;
-  top: 0.4rem;
-  bottom: 0.4rem;
-  left: 0;
-  width: 1px;
-  background: var(--rj-line);
-  pointer-events: none;
-}
-
-.landing-root .rj-rail-fill {
+/* One orange mark that travels to the open step; no grey track behind it. */
+.landing-root .rj-step-highlight {
   position: absolute;
   top: 0;
-  left: -0.5px;
+  left: -1px;
   width: 2px;
-  height: 100%;
+  height: 3.6rem;
   border-radius: 2px;
   background: var(--rj-signal);
-  transform: scaleY(0);
-  transform-origin: top center;
+  pointer-events: none;
+  transform: translate3d(0, 0, 0);
+  transition: transform 340ms var(--rj-ease);
 }
 
 .landing-root .rj-steps {
-  position: relative;
+  position: static;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -164,29 +139,6 @@
 
 .landing-root .rj-step:last-child {
   padding-bottom: 0;
-}
-
-/* The thicker orange stroke that marks the open step in the rail. */
-.landing-root .rj-step::before {
-  content: "";
-  position: absolute;
-  top: 0.1rem;
-  left: -1.5px;
-  width: 3px;
-  height: 5.6rem;
-  border-radius: 2px;
-  background: var(--rj-signal);
-  opacity: 0;
-  transform: scaleY(0.35);
-  transform-origin: top center;
-  transition:
-    opacity 250ms var(--rj-ease),
-    transform 320ms var(--rj-ease);
-}
-
-.landing-root .rj-step[data-active="true"]::before {
-  opacity: 1;
-  transform: scaleY(1);
 }
 
 .landing-root .rj-step-number {
@@ -467,10 +419,6 @@
 /* ------------------------------------------------------------------------- */
 
 @media (prefers-reduced-motion: no-preference) {
-  .landing-root[data-motion="on"] .rj[data-live="true"] .rj-head-underline path {
-    animation: rj-ink-in 820ms var(--rj-ease) 260ms both;
-  }
-
   .landing-root[data-motion="on"] .rj[data-live="true"] .rj-scene[data-active="true"] .rj-node {
     animation: rj-node-in 480ms var(--rj-ease) both;
     animation-delay: var(--rj-delay, 0ms);
@@ -538,17 +486,6 @@
     .rj-scene[data-active="true"]
     .rj-paid-ring {
     animation: rj-paid-ring 1100ms var(--rj-ease) 1450ms both;
-  }
-}
-
-@keyframes rj-ink-in {
-  from {
-    stroke-dashoffset: 1;
-    opacity: 0;
-  }
-  to {
-    stroke-dashoffset: 0;
-    opacity: 1;
   }
 }
 
@@ -753,16 +690,12 @@
 
 /* A phone gets the same drawings, stacked under their copy, at a calmer size. */
 @media (max-width: 639px) {
-  .landing-root .rj-head-underline {
-    margin-top: 0.65rem;
-  }
-
   .landing-root .rj-step {
     padding-left: 1.6rem;
   }
 
-  .landing-root .rj-step::before {
-    height: 4.6rem;
+  .landing-root .rj-step-highlight {
+    height: 3.2rem;
   }
 
   .landing-root .rj-inline {
@@ -775,8 +708,7 @@
 /* ------------------------------------------------------------------------- */
 
 @media (prefers-reduced-motion: reduce) {
-  .landing-root .rj-rail-fill,
-  .landing-root .rj-step::before,
+  .landing-root .rj-step-highlight,
   .landing-root .rj-step-number,
   .landing-root .rj-step-title,
   .landing-root .rj-step-copy,

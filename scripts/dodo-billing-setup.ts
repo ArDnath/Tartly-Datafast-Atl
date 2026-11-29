@@ -4,20 +4,21 @@ import 'dotenv/config';
 import DodoPayments from 'dodopayments';
 import {
   buildDodoBillingProductPlan,
-  getDefaultTierProductEnv,
+  getProductEnv,
   summarizeBillingProductPlan,
 } from '../src/features/billing/lib/dodo-product-plan';
 
 /**
- * Create the Dodo Payments products that the pricing slider can sell.
+ * Create the Dodo Products for the lifetime catalogue.
  *
  * Usage:
  *   pnpm billing:setup-dodo            # dry run, prints the catalogue
  *   pnpm billing:setup-dodo --apply    # creates missing products and prints env
  *
- * Live mode additionally requires --yes-live. The script matches existing
- * products by their `tartly*` metadata, so a re-run reuses products instead of
- * creating duplicates.
+ * Live mode additionally requires --yes-live. Existing products are matched by
+ * their `tartly*` metadata so a re-run reuses them instead of creating
+ * duplicates. Add-on products are proposed prices: do not run --apply in live
+ * mode until docs/PRICING_ECONOMICS.md records measured infrastructure cost.
  */
 
 const apply = process.argv.includes('--apply');
@@ -39,24 +40,35 @@ if (environment === 'live_mode' && apply && !yesLive) {
 const planned = buildDodoBillingProductPlan();
 const client = new DodoPayments({ bearerToken: apiKey, environment });
 
-function metadataKey(metadata) {
-  const planId = metadata?.tartlyPlanId;
-  const interval = metadata?.tartlyInterval;
-  const tierIndex = metadata?.tartlyTierIndex;
+function metadataKey(metadata: unknown): string | null {
+  if (!metadata || typeof metadata !== 'object') {
+    return null;
+  }
+
+  const values = metadata as Record<string, unknown>;
+  const kind = values.tartlyPurchaseKind;
+
+  if (kind === 'plan' && typeof values.tartlyPlanId === 'string') {
+    return `plan:${values.tartlyPlanId}`;
+  }
 
   if (
-    (planId === 'starter' || planId === 'pro') &&
-    (interval === 'monthly' || interval === 'annual') &&
-    Number.isInteger(Number(tierIndex))
+    kind === 'upgrade' &&
+    typeof values.tartlyFromPlanId === 'string' &&
+    typeof values.tartlyToPlanId === 'string'
   ) {
-    return `${planId}:${interval}:${Number(tierIndex)}`;
+    return `upgrade:${values.tartlyFromPlanId}-to-${values.tartlyToPlanId}`;
+  }
+
+  if (kind === 'addon' && typeof values.tartlyAddOnId === 'string') {
+    return `addon:${values.tartlyAddOnId}`;
   }
 
   return null;
 }
 
 async function listExistingProducts() {
-  const existing = new Map();
+  const existing = new Map<string, string>();
 
   for await (const product of client.products.list()) {
     const key = metadataKey(product.metadata);
@@ -69,9 +81,29 @@ async function listExistingProducts() {
   return existing;
 }
 
+function priceFor(item: (typeof planned)[number]) {
+  if (item.priceKind === 'one_time') {
+    return {
+      type: 'one_time_price',
+      currency: 'USD',
+      price: item.amountCents,
+    } as const;
+  }
+
+  return {
+    type: 'recurring_price',
+    currency: 'USD',
+    price: item.amountCents,
+    payment_frequency_count: 1,
+    payment_frequency_interval: 'Month',
+    subscription_period_count: 20,
+    subscription_period_interval: 'Year',
+  } as const;
+}
+
 async function main() {
   console.log(`Dodo environment: ${environment}`);
-  console.log(`${planned.length} recurring products:`);
+  console.log(`${planned.length} lifetime products:`);
   console.log(summarizeBillingProductPlan(planned));
 
   if (!apply) {
@@ -88,21 +120,11 @@ async function main() {
       continue;
     }
 
-    const price = {
-      type: 'recurring_price',
-      currency: 'USD',
-      price: item.amountCents,
-      payment_frequency_count: 1,
-      payment_frequency_interval: item.interval === 'annual' ? 'Year' : 'Month',
-      subscription_period_count: 20,
-      subscription_period_interval: 'Year',
-    } as const;
-
     const product = await client.products.create({
       name: item.name,
       description: item.description,
       tax_category: 'digital_products',
-      price,
+      price: priceFor(item),
       metadata: item.metadata,
     });
 
@@ -110,13 +132,9 @@ async function main() {
     console.log(`create ${item.key} -> ${product.product_id}`);
   }
 
-  const productMap = Object.fromEntries(productIds);
-  const defaultEnv = getDefaultTierProductEnv(productIds);
-
   console.log('\nAdd these values to the runtime environment (never commit them):\n');
-  console.log(`DODO_PRODUCT_IDS_JSON=${JSON.stringify(productMap)}`);
 
-  for (const [name, value] of Object.entries(defaultEnv)) {
+  for (const [name, value] of Object.entries(getProductEnv(productIds))) {
     console.log(`${name}=${value}`);
   }
 }

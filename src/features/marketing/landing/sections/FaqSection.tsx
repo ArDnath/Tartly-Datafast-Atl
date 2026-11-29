@@ -1,11 +1,19 @@
 import Link from 'next/link';
 import { ArrowUpRight as ArrowUpRightIcon, Plus as PlusIcon } from '@/components/icons';
 import { BRAND } from '@/lib/brand';
-import { formatMonthlyPrice, PLANS } from '@/lib/plans';
+import { formatUsd, getPlan, PLANS, PLAN_UPGRADES } from '@/lib/plans';
 import { Reveal } from '../motion/Reveal';
+import { ScrollFloat } from '../motion/ScrollFloat';
 
-const starter = PLANS[0];
-const pro = PLANS[1];
+const planPrices = PLANS.map(plan => `${plan.name} is ${formatUsd(plan.priceCents)} once`).join(
+  '. ',
+);
+const upgradeOptions = PLAN_UPGRADES.map(
+  upgrade =>
+    `${getPlan(upgrade.fromPlanId).name} → ${getPlan(upgrade.toPlanId).name} (${formatUsd(
+      upgrade.priceCents,
+    )} once)`,
+).join('; ');
 
 const FAQS = [
   {
@@ -21,21 +29,24 @@ const FAQS = [
   {
     question: 'Which payment providers can I connect?',
     answer:
-      'Stripe, Dodo Payments, Lemon Squeezy, Polar, and Yolfi. Custom checkouts use the manual payment API. Credentials are encrypted at rest.',
+      'Stripe, Dodo Payments, Lemon Squeezy, Polar, and Yolfi measure your own revenue through separate analytics integrations. Our lifetime plans are charged by Dodo Payments in a separate platform billing context. Credentials are encrypted at rest.',
   },
   {
     question: 'Is there a free plan?',
-    answer:
-      'No. There are two paid plans, Starter and Pro, and no free tier or trial. Add your site before checkout so the workspace is ready when payment confirms.',
+    answer: `No. There are ${PLANS.length} one-time lifetime plans and no free tier or trial. Add your site before checkout so the workspace is ready when payment confirms.`,
   },
   {
     question: 'What does it cost?',
-    answer: `Starter is ${formatMonthlyPrice(starter)}/mo. Pro is ${formatMonthlyPrice(pro)}/mo. Both scale with traffic — drag the pricing slider to see your price. Annual billing takes two months off.`,
+    answer: `${planPrices}. Allowances reset monthly; capacity add-ons are billed monthly and are proposed/UNVERIFIED until measured infrastructure cost is recorded.`,
+  },
+  {
+    question: 'Can I change plans later?',
+    answer: `Yes. Upgrade to a higher lifetime tier for the one-time difference: ${upgradeOptions}. No downgrades or prorated monthly plan changes.`,
   },
   {
     question: 'Can I cancel anytime?',
     answer:
-      'Yes. Cancellation runs at the end of the billing period, so you keep access until it ends.',
+      'Lifetime plans are one-time purchases with no cancellation period. Monthly capacity add-ons can be cancelled at the end of their period.',
   },
 ] as const;
 
@@ -60,16 +71,20 @@ export function FaqSection() {
             <Reveal>
               <p className="lp-eyebrow">FAQ</p>
             </Reveal>
-            <Reveal delay={80}>
-              <h2 id="faq-title" className="lp-display mt-3 text-3xl sm:text-4xl">
-                Questions before you start
-              </h2>
-            </Reveal>
-            <Reveal delay={140}>
-              <p className="mt-4 max-w-xs text-sm/6 text-lp-fg-muted text-pretty">
-                If something's not here, the docs are.
-              </p>
-            </Reveal>
+            <ScrollFloat
+              as="h2"
+              id="faq-title"
+              containerClassName="lp-display mt-3 text-3xl sm:text-4xl"
+            >
+              Questions before you start
+            </ScrollFloat>
+            <ScrollFloat
+              as="p"
+              splitBy="words"
+              containerClassName="mt-4 max-w-xs text-sm/6 text-lp-fg-muted text-pretty"
+            >
+              If something's not here, the docs are.
+            </ScrollFloat>
 
             <Reveal delay={200}>
               <div className="mt-6 border-y border-lp-line">

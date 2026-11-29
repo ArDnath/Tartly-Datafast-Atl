@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
+import { getPlan } from '@/lib/plans';
 import { runAnalyticsRetentionJob } from './analytics-retention';
 
 const NOW = new Date('2026-11-05T12:00:00.000Z');
@@ -41,14 +42,15 @@ function createClient(websites: any[]) {
   return client;
 }
 
-const starterWebsite = {
-  id: 'site-starter',
-  workspace: { planId: 'starter', platformSubscription: null },
+const soloWebsite = {
+  id: 'site-solo',
+  workspace: { planId: 'solo', platformSubscription: null },
 };
 
-const proWebsite = {
-  id: 'site-pro',
-  workspace: { planId: 'starter', platformSubscription: { planId: 'pro' } },
+const studioWebsite = {
+  id: 'site-studio',
+  // The confirmed lifetime subscription overrides the workspace mirror.
+  workspace: { planId: 'solo', platformSubscription: { planId: 'studio' } },
 };
 
 describe('analytics retention job', () => {
@@ -57,7 +59,7 @@ describe('analytics retention job', () => {
   });
 
   test('uses the plan retention window and scopes every mutation to one website', async () => {
-    const client = createClient([starterWebsite, proWebsite]);
+    const client = createClient([soloWebsite, studioWebsite]);
     const transaction = vi.fn(async <T>(fn: (tx: any) => Promise<T>) => fn(client));
 
     await runAnalyticsRetentionJob({
@@ -69,26 +71,29 @@ describe('analytics retention job', () => {
 
     expect(transaction).toHaveBeenCalledTimes(2);
 
-    const starterCutoff = new Date(NOW.getTime() - 90 * 24 * 60 * 60 * 1000);
-    const proCutoff = new Date(NOW.getTime() - 365 * 24 * 60 * 60 * 1000);
-    const proReplayCutoff = new Date(NOW.getTime() - 30 * 24 * 60 * 60 * 1000);
+    const days = (count: number) => count * 24 * 60 * 60 * 1000;
+    const soloCutoff = new Date(NOW.getTime() - days(getPlan('solo').retentionDays));
+    const studioCutoff = new Date(NOW.getTime() - days(getPlan('studio').retentionDays));
+    const studioReplayCutoff = new Date(
+      NOW.getTime() - days(getPlan('studio').replayRetentionDays),
+    );
 
     expect(client.websiteEvent.deleteMany).toHaveBeenCalledWith({
-      where: { websiteId: 'site-starter', createdAt: { lt: starterCutoff } },
+      where: { websiteId: 'site-solo', createdAt: { lt: soloCutoff } },
     });
     expect(client.websiteEvent.deleteMany).toHaveBeenCalledWith({
-      where: { websiteId: 'site-pro', createdAt: { lt: proCutoff } },
+      where: { websiteId: 'site-studio', createdAt: { lt: studioCutoff } },
     });
     expect(client.sessionReplay.deleteMany).toHaveBeenCalledWith({
-      where: { websiteId: 'site-pro', createdAt: { lt: proReplayCutoff } },
+      where: { websiteId: 'site-studio', createdAt: { lt: studioReplayCutoff } },
     });
     expect(client.session.deleteMany).toHaveBeenCalledWith({
-      where: { websiteId: 'site-starter', createdAt: { lt: starterCutoff } },
+      where: { websiteId: 'site-solo', createdAt: { lt: soloCutoff } },
     });
   });
 
   test('a plan without replay entitlement purges every replay row for that website', async () => {
-    const client = createClient([starterWebsite]);
+    const client = createClient([soloWebsite]);
 
     await runAnalyticsRetentionJob({
       client,
@@ -98,10 +103,10 @@ describe('analytics retention job', () => {
     });
 
     expect(client.sessionReplay.deleteMany).toHaveBeenCalledWith({
-      where: { websiteId: 'site-starter' },
+      where: { websiteId: 'site-solo' },
     });
     expect(client.sessionReplaySaved.deleteMany).toHaveBeenCalledWith({
-      where: { websiteId: 'site-starter' },
+      where: { websiteId: 'site-solo' },
     });
   });
 
@@ -110,9 +115,9 @@ describe('analytics retention job', () => {
       id: 'site-closed',
       deletedAt: NOW,
       workspace: {
-        planId: 'pro',
+        planId: 'agency',
         deletedAt: NOW,
-        platformSubscription: { planId: 'pro' },
+        platformSubscription: { planId: 'agency' },
       },
     };
     const client = createClient([closedWebsite]);
@@ -137,7 +142,7 @@ describe('analytics retention job', () => {
   });
 
   test('dry run counts payload rows without deleting or detaching anything', async () => {
-    const client = createClient([starterWebsite, proWebsite, { id: 'site-null', workspace: null }]);
+    const client = createClient([soloWebsite, studioWebsite, { id: 'site-null', workspace: null }]);
 
     const result = await runAnalyticsRetentionJob({
       client,
@@ -156,45 +161,45 @@ describe('analytics retention job', () => {
   });
 
   test('only runs for the requested website ids and is idempotent on a second pass', async () => {
-    const client = createClient([starterWebsite]);
+    const client = createClient([soloWebsite]);
 
     await runAnalyticsRetentionJob({
       client,
       transaction: async fn => fn(client),
       now: NOW,
       dryRun: false,
-      websiteIds: ['site-starter'],
+      websiteIds: ['site-solo'],
     });
     await runAnalyticsRetentionJob({
       client,
       transaction: async fn => fn(client),
       now: NOW,
       dryRun: false,
-      websiteIds: ['site-starter'],
+      websiteIds: ['site-solo'],
     });
 
     expect(client.website.findMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        where: expect.objectContaining({ id: { in: ['site-starter'] } }),
+        where: expect.objectContaining({ id: { in: ['site-solo'] } }),
       }),
     );
     expect(client.websiteEvent.deleteMany).toHaveBeenCalledTimes(2);
     expect(client.websiteEvent.deleteMany).toHaveBeenNthCalledWith(
       1,
       expect.objectContaining({
-        where: expect.objectContaining({ websiteId: 'site-starter' }),
+        where: expect.objectContaining({ websiteId: 'site-solo' }),
       }),
     );
     expect(client.websiteEvent.deleteMany).toHaveBeenNthCalledWith(
       2,
       expect.objectContaining({
-        where: expect.objectContaining({ websiteId: 'site-starter' }),
+        where: expect.objectContaining({ websiteId: 'site-solo' }),
       }),
     );
   });
 
   test('never mutates a row without a website boundary', async () => {
-    const client = createClient([starterWebsite]);
+    const client = createClient([soloWebsite]);
 
     await runAnalyticsRetentionJob({
       client,
@@ -205,10 +210,10 @@ describe('analytics retention job', () => {
 
     for (const model of MODELS) {
       for (const call of client[model].deleteMany.mock.calls) {
-        expect(call[0]?.where?.websiteId).toBe('site-starter');
+        expect(call[0]?.where?.websiteId).toBe('site-solo');
       }
       for (const call of client[model].updateMany.mock.calls) {
-        expect(call[0]?.where?.websiteId).toBe('site-starter');
+        expect(call[0]?.where?.websiteId).toBe('site-solo');
       }
     }
   });

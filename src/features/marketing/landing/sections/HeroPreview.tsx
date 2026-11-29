@@ -25,7 +25,6 @@ import {
   Xmark,
 } from '@/components/icons';
 import { BRAND } from '@/lib/brand';
-import { scrollLandingBy } from '../LandingScroll';
 import { getChartLabels, getComparisonSeries, getDemoSankey } from '../demo/chart-data';
 import {
   type BreakdownCard,
@@ -49,6 +48,7 @@ import {
   type ViewConfig,
   type ViewId,
 } from '../demo/workspace-data';
+import { scrollLandingBy } from '../LandingScroll';
 import styles from './HeroPreview.module.css';
 
 const PROJECTS = [

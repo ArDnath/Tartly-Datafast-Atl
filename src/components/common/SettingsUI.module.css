@@ -1,0 +1,871 @@
+.page {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+  width: 100%;
+  min-width: 0;
+}
+
+.header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+
+.headerCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.eyebrow {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+}
+
+.title {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: clamp(22px, 2.6vw, 28px);
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.035em;
+}
+
+.description {
+  max-width: 680px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.section {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  padding: 20px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 14px;
+  background: var(--talivia-card-background);
+}
+
+.section[data-tone="danger"] {
+  border-color: color-mix(in srgb, var(--status-error) 28%, var(--talivia-card-border));
+}
+
+.sectionHeader {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.sectionCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.sectionTitle {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 14px;
+  font-weight: 650;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+}
+
+.sectionDescription {
+  max-width: 620px;
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.sectionAction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.sectionBody {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border-muted);
+}
+
+.row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.row:first-child {
+  padding-top: 0;
+}
+
+.rowCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rowLabel {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 550;
+  line-height: 1.4;
+}
+
+.rowDescription {
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.rowValue {
+  color: var(--text-soft);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.rowAction {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 550;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.badgeDot {
+  width: 5px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--text-muted);
+}
+
+.badge[data-tone="good"] .badgeDot {
+  background: var(--status-success);
+}
+
+.badge[data-tone="warn"] .badgeDot {
+  background: var(--status-warning-text);
+}
+
+.badge[data-tone="danger"] .badgeDot {
+  background: var(--status-error-text);
+}
+
+.badge[data-tone="good"] {
+  color: var(--status-success-text);
+}
+
+.badge[data-tone="warn"] {
+  color: var(--status-warning-text);
+}
+
+.badge[data-tone="danger"] {
+  color: var(--status-error-text);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.fieldLabel {
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.fieldDescription {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.fieldError {
+  color: var(--status-error-text);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.input[data-slot="input"] {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 9px;
+  background: var(--talivia-app-background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: none;
+  outline: none;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.input[data-slot="input"]::placeholder {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.input[data-slot="input"]:hover {
+  border-color: var(--border-strong);
+}
+
+.input[data-slot="input"]:focus-visible {
+  border-color: var(--text-muted);
+  background: var(--surface-subtle);
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.selectTrigger[data-slot="select-trigger"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 9px;
+  background: var(--talivia-app-background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  text-align: left;
+  box-shadow: none;
+  cursor: pointer;
+  transition:
+    border-color 140ms ease,
+    background-color 140ms ease;
+}
+
+.selectTrigger[data-slot="select-trigger"]:hover {
+  border-color: var(--border-strong);
+}
+
+.selectTrigger[data-slot="select-trigger"]:focus-visible {
+  border-color: var(--text-muted);
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.selectTrigger[data-slot="select-trigger"]::after {
+  content: "";
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-right: 1.5px solid var(--text-muted);
+  border-bottom: 1.5px solid var(--text-muted);
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.selectContent[data-slot="select-content"] {
+  z-index: 50;
+  min-width: var(--anchor-width, 200px);
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 4px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 10px;
+  background: var(--talivia-card-background);
+  color: var(--text-primary);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.34);
+}
+
+.selectItem[data-slot="select-item"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 34px;
+  padding: 0 10px;
+  border-radius: 7px;
+  color: var(--text-soft);
+  font-size: 13px;
+  cursor: pointer;
+  outline: none;
+}
+
+.selectItem[data-slot="select-item"]:hover,
+.selectItem[data-slot="select-item"][data-highlighted] {
+  background: var(--surface-subtle-hover);
+  color: var(--text-primary);
+}
+
+.selectItem[data-slot="select-item"][data-selected] {
+  background: var(--surface-subtle-hover);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.comboboxField {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.comboboxRow {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.comboboxInput[data-slot="combobox-input"] {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  padding: 0 12px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 9px;
+  background: var(--talivia-app-background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13px;
+  box-shadow: none;
+  outline: none;
+}
+
+.comboboxInput[data-slot="combobox-input"]::placeholder {
+  color: var(--text-muted);
+  opacity: 0.75;
+}
+
+.comboboxInput[data-slot="combobox-input"]:hover {
+  border-color: var(--border-strong);
+}
+
+.comboboxInput[data-slot="combobox-input"]:focus-visible {
+  border-color: var(--text-muted);
+  background: var(--surface-subtle);
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 1px;
+}
+
+.comboboxTrigger[data-slot="combobox-trigger"] {
+  display: inline-flex;
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 9px;
+  background: var(--talivia-app-background);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.chevron {
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.comboboxEmpty[data-slot="combobox-empty"] {
+  padding: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  text-align: center;
+}
+
+.comboboxIndicator[data-slot="combobox-item-indicator"] {
+  margin-left: auto;
+  color: var(--text-primary);
+  font-size: 12px;
+}
+
+.switchField {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  min-width: 0;
+}
+
+.switchCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.switch[data-slot="switch"] {
+  position: relative;
+  width: 36px;
+  height: 20px;
+  flex: 0 0 36px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--surface-subtle);
+  cursor: pointer;
+  transition: background-color 160ms ease;
+}
+
+.switch[data-slot="switch"][data-checked] {
+  border-color: var(--text-soft);
+  background: var(--text-soft);
+}
+
+.switchThumb[data-slot="switch-thumb"] {
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 14px;
+  height: 14px;
+  border-radius: 999px;
+  background: var(--text-primary);
+  transition: transform 160ms ease;
+}
+
+.switch[data-slot="switch"][data-checked] .switchThumb[data-slot="switch-thumb"] {
+  background: var(--talivia-app-background);
+  transform: translateX(16px);
+}
+
+.separator[data-slot="separator"] {
+  width: 100%;
+  height: 1px;
+  background: var(--border-muted);
+}
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.meterHead,
+.meterFooter {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.meterLabel {
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.meterValue {
+  color: var(--text-soft);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.meterTrack[data-slot="meter-track"] {
+  height: 6px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--surface-subtle);
+}
+
+.meterIndicator[data-slot="meter-indicator"] {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--text-soft);
+  transition: width 320ms ease-in-out;
+}
+
+.meter[data-tone="good"] .meterIndicator[data-slot="meter-indicator"] {
+  background: var(--status-success);
+}
+
+.meter[data-tone="warn"] .meterIndicator[data-slot="meter-indicator"] {
+  background: var(--status-warning-text);
+}
+
+.meter[data-tone="danger"] .meterIndicator[data-slot="meter-indicator"] {
+  background: var(--status-error-text);
+}
+
+.meterDescription {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.meterStatus {
+  color: var(--text-soft);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.meter[data-tone="good"] .meterStatus {
+  color: var(--status-success-text);
+}
+
+.meter[data-tone="warn"] .meterStatus {
+  color: var(--status-warning-text);
+}
+
+.meter[data-tone="danger"] .meterStatus {
+  color: var(--status-error-text);
+}
+
+.stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 12px;
+  background: var(--surface-subtle);
+}
+
+.statLabel {
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 650;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.statValue {
+  color: var(--text-primary);
+  font-size: 26px;
+  font-weight: 650;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.statDescription {
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.45;
+}
+
+.button[data-slot="button"] {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 9px;
+  background: var(--talivia-card-background);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    opacity 140ms ease;
+}
+
+.button[data-slot="button"] svg {
+  width: 15px;
+  height: 15px;
+  flex: 0 0 15px;
+}
+
+.button[data-slot="button"]:hover {
+  border-color: var(--border-strong);
+  background: var(--surface-hover);
+}
+
+.button[data-slot="button"]:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+.button[data-slot="button"][data-variant="primary"] {
+  border-color: transparent;
+  background: var(--primary);
+  color: var(--primary-foreground);
+}
+
+.button[data-slot="button"][data-variant="primary"]:hover {
+  background: var(--primary-hover);
+}
+
+.button[data-slot="button"][data-variant="ghost"] {
+  border-color: transparent;
+  background: transparent;
+  color: var(--text-muted);
+}
+
+.button[data-slot="button"][data-variant="ghost"]:hover {
+  background: var(--surface-subtle-hover);
+  color: var(--text-primary);
+}
+
+.button[data-slot="button"][data-variant="danger"] {
+  border-color: color-mix(in srgb, var(--status-error) 34%, transparent);
+  background: var(--status-error-bg);
+  color: var(--status-error-text);
+}
+
+.button[data-slot="button"][data-variant="danger"]:hover {
+  border-color: color-mix(in srgb, var(--status-error) 52%, transparent);
+  background: color-mix(in srgb, var(--status-error) 22%, transparent);
+}
+
+.button[data-slot="button"]:disabled,
+.button[data-slot="button"][data-disabled] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.link {
+  color: var(--text-soft);
+  font-weight: 550;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+  transition:
+    color 140ms ease,
+    text-decoration-color 140ms ease;
+}
+
+.link:hover {
+  color: var(--text-primary);
+  text-decoration-color: var(--text-muted);
+}
+
+.link:focus-visible {
+  border-radius: 3px;
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 12px;
+  background: var(--talivia-card-background);
+}
+
+.tileHeader {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
+
+.tileIcon {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
+}
+
+.tileIcon img {
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+}
+
+.tileCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.tileTitle {
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 620;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileDescription {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tileAction {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.tileFooter {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: auto;
+  padding-top: 12px;
+  border-top: 1px solid var(--border-muted);
+}
+
+.formGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 190px;
+  gap: 12px;
+  align-items: end;
+}
+
+.formActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.empty {
+  margin: 0;
+  padding: 18px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.55;
+  text-align: center;
+}
+
+.notice {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 9px;
+  background: var(--surface-subtle);
+  color: var(--text-soft);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.notice[data-tone="success"] {
+  border-color: color-mix(in srgb, var(--status-success) 30%, transparent);
+  background: var(--status-success-bg);
+  color: var(--status-success-text);
+}
+
+.notice[data-tone="danger"] {
+  border-color: color-mix(in srgb, var(--status-error) 32%, transparent);
+  background: var(--status-error-bg);
+  color: var(--status-error-text);
+}
+
+@media (max-width: 760px) {
+  .grid,
+  .formGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .row {
+    flex-wrap: wrap;
+    align-items: flex-start;
+  }
+
+  .rowValue {
+    text-align: left;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .button,
+  .input,
+  .selectTrigger,
+  .link {
+    transition: none;
+  }
+}

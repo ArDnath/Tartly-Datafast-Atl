@@ -1,13 +1,10 @@
 import type { Metadata } from 'next';
-import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 import { IntegrationsSettingsPage } from '@/features/payments/settings/IntegrationsSettingsPage';
+import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 
 export default function () {
   return (
-    <SettingsPageLayout
-      activeKey="integrations"
-      subtitle="Payment providers connected for revenue attribution"
-    >
+    <SettingsPageLayout activeKey="integrations">
       <IntegrationsSettingsPage />
     </SettingsPageLayout>
   );

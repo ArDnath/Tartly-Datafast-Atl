@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
+import { PricingPage } from '@/features/marketing/landing/PricingPage';
+import '@/features/marketing/landing/landing.css';
 import { BRAND } from '@/lib/brand';
-import { PricingPage } from '@/features/marketing/PricingPage';
 
 export default function () {
   return <PricingPage />;

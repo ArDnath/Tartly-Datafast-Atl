@@ -4,6 +4,7 @@ import {
   normalizeWebsiteDomainInput,
 } from '@/features/websites/lib/website-domain';
 import { entitlementsHaveFeature, getWorkspaceEntitlements } from '@/lib/entitlements';
+import { describePlansWithFeature } from '@/lib/plans';
 import { parseRequest } from '@/lib/request';
 import {
   badRequest,
@@ -123,7 +124,7 @@ export async function POST(
       if (!entitlementsHaveFeature(entitlements, 'session_replay')) {
         return forbidden({
           code: 'plan_feature_required',
-          message: 'Session replay requires an active Pro plan.',
+          message: `Session replay requires an active ${describePlansWithFeature('session_replay')} plan.`,
         });
       }
     }

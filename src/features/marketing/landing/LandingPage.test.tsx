@@ -1,7 +1,7 @@
 import { fireEvent } from '@testing-library/react';
 import { beforeEach, describe, expect, test, vi } from 'vitest';
 import { BRAND } from '@/lib/brand';
-import { PLANS } from '@/lib/plans';
+import { ADD_ONS, formatUsd, PLANS } from '@/lib/plans';
 import { render, screen, within } from '@/test/render';
 import { LandingPage } from './LandingPage';
 
@@ -65,7 +65,7 @@ describe('marketing landing page', () => {
     );
     const heroPrice = container.querySelector('#home .lp-hero-price');
     expect(heroPrice).not.toBeNull();
-    expect(heroPrice).toHaveTextContent('$7.99/mo');
+    expect(heroPrice).toHaveTextContent(`${formatUsd(PLANS[0].priceCents)} once`);
     expect(container.querySelectorAll('#features .rj-step')).toHaveLength(3);
     expect(container.querySelectorAll('#features .rj-step-number')).toHaveLength(3);
     expect(container.querySelectorAll('#features .rj-step[data-active="true"]')).toHaveLength(1);
@@ -211,31 +211,35 @@ describe('marketing landing page', () => {
     expect(scrollTo).toHaveBeenCalledWith(0, { duration: 1.1 });
   });
 
-  test('switches the pricing table to annual billing', async () => {
-    const { user } = render(<LandingPage />);
+  test('shows one-time lifetime prices and monthly add-ons without a billing toggle', () => {
+    const { container } = render(<LandingPage />);
 
-    await user.click(screen.getByRole('button', { name: /Yearly/i }));
+    expect(screen.queryByRole('button', { name: /Yearly/i })).not.toBeInTheDocument();
 
-    expect(screen.getByText('$6.66')).toBeInTheDocument();
-    expect(screen.getByText('$12.49')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Yearly/i })).toHaveAttribute('aria-pressed', 'true');
+    for (const plan of PLANS) {
+      const card = container.querySelector(`[data-plan="${plan.id}"]`);
+
+      expect(card?.textContent).toContain(formatUsd(plan.priceCents));
+      expect(card?.textContent).toContain('once');
+    }
+
+    expect(screen.getByRole('list', { name: 'Capacity add-ons' }).textContent).toContain(
+      formatUsd(ADD_ONS[0].priceCents),
+    );
+    expect(screen.getByText(/PROPOSED \/ UNVERIFIED/)).toBeInTheDocument();
   });
 
-  test('checkout links carry the selected plan and billing period', async () => {
-    const { user } = render(<LandingPage />);
-    const starter = document.querySelector('[data-plan="starter"]') as HTMLElement;
+  test('checkout links carry the lifetime plan without an interval or tier', () => {
+    render(<LandingPage />);
 
-    expect(within(starter).getByRole('link')).toHaveAttribute(
-      'href',
-      '/checkout?plan=starter&interval=monthly&tier=3',
-    );
+    for (const plan of PLANS) {
+      const card = document.querySelector(`[data-plan="${plan.id}"]`) as HTMLElement;
 
-    await user.click(screen.getByRole('button', { name: /Yearly/i }));
-
-    expect(within(starter).getByRole('link')).toHaveAttribute(
-      'href',
-      '/checkout?plan=starter&interval=annual&tier=3',
-    );
+      expect(within(card).getByRole('link')).toHaveAttribute(
+        'href',
+        `/checkout?plan=${plan.id}&planId=${plan.id}`,
+      );
+    }
   });
 
   test('shows the factual capability answers instead of invented testimonials', () => {
@@ -245,6 +249,10 @@ describe('marketing landing page', () => {
     expect(screen.getByText('Which channel pays?')).toBeInTheDocument();
     expect(screen.getByText(/Eight questions between the first click/i)).toBeInTheDocument();
     expect(screen.queryByText(/testimonial/i)).not.toBeInTheDocument();
+    const tour = screen.getByRole('region', { name: /what you can answer/i });
+
+    expect(within(tour).queryByText(/Starter and Pro/)).not.toBeInTheDocument();
+    expect(within(tour).getAllByText(/Lifetime/).length).toBeGreaterThan(0);
   });
 
   test('switches hero workspace views', async () => {
@@ -263,7 +271,9 @@ describe('marketing landing page', () => {
       'true',
     );
     expect(screen.getByRole('region', { name: 'Channel breakdown' })).toBeInTheDocument();
-    expect(screen.getByText('Pro · annual')).toBeInTheDocument();
+    const planBreakdown = screen.getByRole('region', { name: 'Plan breakdown' });
+
+    expect(within(planBreakdown).getByText(PLANS[2].name)).toBeInTheDocument();
   });
 
   test('toggles the hero workspace theme without touching the landing page', async () => {

@@ -1,12 +1,13 @@
 import { z } from 'zod';
+import { getRandomChars } from '@/features/websites/lib/generate';
 import { ENTITY_TYPE } from '@/lib/constants';
 import { uuid } from '@/lib/crypto';
 import { canUseWebsiteFeature } from '@/lib/feature-access';
-import { getRandomChars } from '@/features/websites/lib/generate';
+import { describePlansWithFeature } from '@/lib/plans';
 import { parseRequest } from '@/lib/request';
 import { forbidden, json, unauthorized } from '@/lib/response';
-import { getShareExpiry } from '@/lib/share-policy';
 import { anyObjectParam, filterParams, pagingParams } from '@/lib/schema';
+import { getShareExpiry } from '@/lib/share-policy';
 import { canManageWebsiteIntegrations } from '@/permissions';
 import { createShare, getSharesByEntityId } from '@/queries/prisma';
 
@@ -68,7 +69,7 @@ export async function POST(
     return forbidden({
       code: 'plan_feature_required',
       feature: 'client_reporting',
-      message: 'Client reporting links are included in the Pro plan.',
+      message: `Client reporting links are included in the ${describePlansWithFeature('client_reporting')} plan.`,
     });
   }
 

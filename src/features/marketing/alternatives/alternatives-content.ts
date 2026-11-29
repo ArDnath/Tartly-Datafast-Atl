@@ -1,5 +1,5 @@
 import { BRAND } from '@/lib/brand';
-import { PLANS, formatMonthlyPrice } from '@/lib/plans';
+import { formatEvents, formatUsd, PLANS } from '@/lib/plans';
 
 /**
  * Comparison copy. Every competitor price below was fetched on 2026-11-06 and
@@ -67,7 +67,7 @@ export const ALTERNATIVES: Alternative[] = [
     ],
     caveats: [
       `A free tier is a real advantage for hobby projects; ${BRAND.name} deliberately does not have one.`,
-      `${BRAND.name} competes on revenue attribution and a lower entry price, not on unlimited free usage.`,
+      `${BRAND.name} competes on revenue attribution and a one-time lifetime purchase rather than a recurring plan fee, not on unlimited free usage.`,
     ],
   },
   {
@@ -83,7 +83,7 @@ export const ALTERNATIVES: Alternative[] = [
       'No cookies, consent banners, or personal data according to the pricing page.',
     ],
     caveats: [
-      `${BRAND.name} is cheaper at entry and includes revenue attribution on both plans.`,
+      `${BRAND.name} is a one-time lifetime purchase, so compare on a stated time window instead of claiming a lower monthly price. Revenue attribution is included on every tier.`,
       `${BRAND.name} does not match Simple Analytics' enterprise compliance and agency positioning yet.`,
     ],
   },
@@ -102,7 +102,7 @@ export const ALTERNATIVES: Alternative[] = [
     ],
     caveats: [
       'Do not quote a DataFast base price until it is captured with a date.',
-      `${BRAND.name} competes on a transparent two-plan price; DataFast has a broader feature surface and more integrations.`,
+      `${BRAND.name} publishes ${PLANS.length} one-time lifetime prices; DataFast has a broader feature surface and more integrations.`,
     ],
   },
   {
@@ -130,16 +130,13 @@ export function getAlternative(slug: string) {
 }
 
 export const PRICE_COMPARISON = [
-  {
-    name: `${BRAND.name} Starter`,
-    price: `${formatMonthlyPrice(PLANS[0])}/mo`,
-    note: '1 website',
-  },
-  {
-    name: `${BRAND.name} Pro`,
-    price: `${formatMonthlyPrice(PLANS[1])}/mo`,
-    note: `up to ${PLANS[1].websiteLimit} websites`,
-  },
+  ...PLANS.map(plan => ({
+    name: `${BRAND.name} ${plan.name}`,
+    price: `${formatUsd(plan.priceCents)} once`,
+    note: `${plan.websiteLimit} website${plan.websiteLimit === 1 ? '' : 's'}, ${formatEvents(
+      plan.eventsPerMonth,
+    )} events/mo`,
+  })),
   { name: 'Plausible Starter', price: '$9/mo', note: '10k pageviews, 1 site' },
   { name: 'Fathom', price: '$15/mo', note: '100k pageviews, 50 sites' },
   { name: 'Umami Pro', price: '$20/mo', note: '1M events, 20 sites' },

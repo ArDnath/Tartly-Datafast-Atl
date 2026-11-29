@@ -1,29 +1,30 @@
 /**
- * The single source of truth for pricing and limits.
+ * The single source of truth for lifetime plans, paid add-ons, and limits.
  *
- * Commercial model (owner-fixed, updated 2026-11-12):
- * - Two paid plans: Starter and Pro. There is no free trial and no free tier.
- * - Starter $7.99/mo at 100,000 events; Pro $14.99/mo at 1,000,000 events.
- * - Pro includes up to 20 websites. Starter includes 1.
- * - The traffic slider raises the included events and the price together.
- * - An unpaid workspace may finish onboarding (one website, one member) and
- *   then sees the paywall. Ingestion requires an active subscription.
+ * Commercial model (owner decision, 2026-11-29): three one-time lifetime
+ * plans, no free tier, no monthly plan fee, and no annual billing. Extra
+ * monthly capacity is sold separately as add-ons. There is no trial.
+ *
+ * An unpaid workspace may finish onboarding (one website, one member) and
+ * then sees the paywall. Ingestion requires confirmed lifetime payment.
  *
  * Any UI or API that needs a limit must read it from here. Do not hardcode
  * plan limits in components, routes, or webhook handlers.
  */
 
-export const PLAN_IDS = ['starter', 'pro'] as const;
+export const PLAN_IDS = ['solo', 'studio', 'agency'] as const;
 
 export type PlanId = (typeof PLAN_IDS)[number];
 
 export type PlanFeature =
   | 'revenue_attribution'
   | 'advanced_attribution'
+  | 'consolidated_reporting'
   | 'funnels'
   | 'journeys'
   | 'session_replay'
   | 'client_reporting'
+  | 'team_invitations'
   | 'priority_support'
   | 'api_access'
   | 'full_backup'
@@ -34,12 +35,9 @@ export interface Plan {
   name: string;
   tagline: string;
   description: string;
-  /** Integer cents. Never use floats for money. */
-  monthlyPriceCents: number;
-  /** Annual price with two months free. */
-  annualPriceCents: number;
+  /** Integer cents paid once. Never use floats for money. */
+  priceCents: number;
   currency: 'USD';
-  /** Maximum websites. Starter is exactly 1; Pro is a cap. */
   websiteLimit: number;
   memberLimit: number;
   /** Billable, accepted, deduplicated, non-bot events per month. */
@@ -57,96 +55,94 @@ export interface Plan {
   highlight?: boolean;
 }
 
-export interface TrafficTier {
-  /** Included events per month on Starter. */
-  starterEventsPerMonth: number;
-  /** Included events per month on Pro. */
-  proEventsPerMonth: number;
-  /** Integer cents for Starter at this traffic tier. */
-  starterPriceCents: number;
-  /** Integer cents for Pro at this traffic tier. */
-  proPriceCents: number;
+export const ADD_ON_IDS = ['events_250k', 'events_500k', 'events_1m', 'replays_250'] as const;
+
+/** Customer-facing status while incremental infrastructure cost is unproven. */
+export const ADD_ON_PRICE_STATUS = 'PROPOSED / UNVERIFIED';
+
+export type AddOnId = (typeof ADD_ON_IDS)[number];
+
+export interface AddOn {
+  id: AddOnId;
+  name: string;
+  description: string;
+  /** Integer cents charged every month. */
+  priceCents: number;
+  eventsPerMonth: number;
+  replaySessionsPerMonth: number;
 }
 
 /**
- * Traffic tiers shown by the pricing slider. The default tier is the
- * owner-fixed price point. Every entry stays below DataFast's published
- * $9/mo Starter and $19/mo Growth entry prices while including more events.
+ * Proposed prices from the owner, not yet cost-validated. Live Dodo products
+ * must not be created until docs/PRICING_ECONOMICS.md records measured
+ * incremental infrastructure cost.
  */
-export const TRAFFIC_TIERS: readonly TrafficTier[] = [
+export const ADD_ONS: readonly AddOn[] = [
   {
-    starterEventsPerMonth: 10_000,
-    proEventsPerMonth: 100_000,
-    starterPriceCents: 599,
-    proPriceCents: 1099,
+    id: 'events_250k',
+    name: '+250k events / month',
+    description: 'Aggregate event capacity shared across every website.',
+    priceCents: 1900,
+    eventsPerMonth: 250_000,
+    replaySessionsPerMonth: 0,
   },
   {
-    starterEventsPerMonth: 25_000,
-    proEventsPerMonth: 250_000,
-    starterPriceCents: 699,
-    proPriceCents: 1299,
+    id: 'events_500k',
+    name: '+500k events / month',
+    description: 'Aggregate event capacity shared across every website.',
+    priceCents: 2900,
+    eventsPerMonth: 500_000,
+    replaySessionsPerMonth: 0,
   },
   {
-    starterEventsPerMonth: 50_000,
-    proEventsPerMonth: 500_000,
-    starterPriceCents: 749,
-    proPriceCents: 1399,
+    id: 'events_1m',
+    name: '+1M events / month',
+    description: 'Aggregate event capacity shared across every website.',
+    priceCents: 4900,
+    eventsPerMonth: 1_000_000,
+    replaySessionsPerMonth: 0,
   },
   {
-    starterEventsPerMonth: 100_000,
-    proEventsPerMonth: 1_000_000,
-    starterPriceCents: 799,
-    proPriceCents: 1499,
-  },
-  {
-    starterEventsPerMonth: 250_000,
-    proEventsPerMonth: 2_500_000,
-    starterPriceCents: 1199,
-    proPriceCents: 2299,
-  },
-  {
-    starterEventsPerMonth: 500_000,
-    proEventsPerMonth: 5_000_000,
-    starterPriceCents: 1699,
-    proPriceCents: 3199,
-  },
-  {
-    starterEventsPerMonth: 1_000_000,
-    proEventsPerMonth: 10_000_000,
-    starterPriceCents: 2499,
-    proPriceCents: 4799,
-  },
-  {
-    starterEventsPerMonth: 2_000_000,
-    proEventsPerMonth: 10_000_000,
-    starterPriceCents: 3999,
-    proPriceCents: 7499,
+    id: 'replays_250',
+    name: '+250 replays / month',
+    description: 'Requires a lifetime plan that includes session replay.',
+    priceCents: 1500,
+    eventsPerMonth: 0,
+    replaySessionsPerMonth: 250,
   },
 ] as const;
 
-/** The owner-fixed price point: $7.99 Starter / $14.99 Pro. */
-export const DEFAULT_TRAFFIC_TIER_INDEX = 3;
+/** One-time price to move between lifetime tiers. Never a downgrade credit. */
+export interface PlanUpgrade {
+  fromPlanId: PlanId;
+  toPlanId: PlanId;
+  priceCents: number;
+}
+
+export const PLAN_UPGRADES: readonly PlanUpgrade[] = [
+  { fromPlanId: 'solo', toPlanId: 'studio', priceCents: 10_000 },
+  { fromPlanId: 'solo', toPlanId: 'agency', priceCents: 30_000 },
+  { fromPlanId: 'studio', toPlanId: 'agency', priceCents: 20_000 },
+] as const;
 
 /**
  * Allowances that let a new workspace finish onboarding before payment.
  * They are not a free plan: paid features and ingestion stay locked until a
- * subscription is active. There is no time limit on them because there is no
- * trial clock; the paywall appears as soon as the workspace enters the app.
+ * lifetime payment is confirmed. There is no trial clock.
  */
 export const SETUP_WEBSITES = 1;
 export const SETUP_MEMBERS = 1;
 
 export const PLANS: readonly Plan[] = [
   {
-    id: 'starter',
-    name: 'Starter',
-    tagline: 'Your first revenue signal',
+    id: 'solo',
+    name: 'Solo Lifetime',
+    tagline: 'Your first revenue signal, forever',
     description:
-      'One site, real revenue attribution, and 100,000 events to find the channel that actually pays.',
-    monthlyPriceCents: 799,
-    annualPriceCents: 7990,
+      'One workspace, up to three sites, and the basic attribution signal a solo founder needs.',
+    priceCents: 9900,
     currency: 'USD',
-    websiteLimit: 1,
+    websiteLimit: 3,
     memberLimit: 1,
     eventsPerMonth: 100_000,
     retentionDays: 90,
@@ -156,19 +152,18 @@ export const PLANS: readonly Plan[] = [
     features: ['revenue_attribution', 'funnels', 'csv_export'],
   },
   {
-    id: 'pro',
-    name: 'Pro',
-    tagline: 'For indie SaaS, teams, and small agencies',
+    id: 'studio',
+    name: 'Studio Lifetime',
+    tagline: 'For indie SaaS and small teams',
     description:
-      'Up to 20 sites, 1,000,000 events, session replay, advanced attribution, and client-ready reporting.',
-    monthlyPriceCents: 1499,
-    annualPriceCents: 14990,
+      'Ten sites, advanced attribution, and session replay for products that already have traction.',
+    priceCents: 19_900,
     currency: 'USD',
-    websiteLimit: 20,
-    memberLimit: 10,
-    eventsPerMonth: 1_000_000,
-    retentionDays: 365,
-    replaySessionsPerMonth: 2_000,
+    websiteLimit: 10,
+    memberLimit: 1,
+    eventsPerMonth: 250_000,
+    retentionDays: 180,
+    replaySessionsPerMonth: 100,
     replayRetentionDays: 30,
     paymentConnectionLimit: null,
     features: [
@@ -178,39 +173,44 @@ export const PLANS: readonly Plan[] = [
       'journeys',
       'session_replay',
       'client_reporting',
+      'csv_export',
+    ],
+    highlight: true,
+  },
+  {
+    id: 'agency',
+    name: 'Agency Lifetime',
+    tagline: 'For multi-site agencies',
+    description:
+      'Thirty sites, consolidated reporting, and team invitations for client work at scale.',
+    priceCents: 39_900,
+    currency: 'USD',
+    websiteLimit: 30,
+    memberLimit: 10,
+    eventsPerMonth: 500_000,
+    retentionDays: 180,
+    replaySessionsPerMonth: 250,
+    replayRetentionDays: 30,
+    paymentConnectionLimit: null,
+    features: [
+      'revenue_attribution',
+      'advanced_attribution',
+      'consolidated_reporting',
+      'funnels',
+      'journeys',
+      'session_replay',
+      'client_reporting',
+      'team_invitations',
       'priority_support',
       'api_access',
       'full_backup',
       'csv_export',
     ],
-    highlight: true,
   },
 ] as const;
 
 const PLAN_MAP = new Map<PlanId, Plan>(PLANS.map(plan => [plan.id, plan]));
-
-/**
- * Resolve the plan the workspace actually bought. The public price list has
- * traffic tiers; the provider product records which tier was purchased, so
- * entitlement checks must use that tier rather than the default allowance.
- */
-export function resolvePlanForTrafficTier(
-  plan: Plan | PlanId,
-  tierIndex: number | null | undefined,
-): Plan {
-  const resolved = typeof plan === 'string' ? getPlan(plan) : plan;
-
-  if (tierIndex === null || tierIndex === undefined || !Number.isInteger(tierIndex)) {
-    return resolved;
-  }
-
-  return {
-    ...resolved,
-    monthlyPriceCents: getTrafficPriceCents(resolved.id, tierIndex),
-    annualPriceCents: getTrafficAnnualCents(resolved.id, tierIndex),
-    eventsPerMonth: getTrafficEvents(resolved.id, tierIndex),
-  };
-}
+const ADD_ON_MAP = new Map<AddOnId, AddOn>(ADD_ONS.map(addOn => [addOn.id, addOn]));
 
 export function isPlanId(value: unknown): value is PlanId {
   return typeof value === 'string' && (PLAN_IDS as readonly string[]).includes(value);
@@ -230,10 +230,70 @@ export function getPlanOrNull(id: unknown): Plan | null {
   return isPlanId(id) ? getPlan(id) : null;
 }
 
+export function isAddOnId(value: unknown): value is AddOnId {
+  return typeof value === 'string' && (ADD_ON_IDS as readonly string[]).includes(value);
+}
+
+export function getAddOn(id: AddOnId): AddOn {
+  const addOn = ADD_ON_MAP.get(id);
+
+  if (!addOn) {
+    throw new Error(`Unknown add-on: ${id}`);
+  }
+
+  return addOn;
+}
+
+export function getAddOnOrNull(id: unknown): AddOn | null {
+  return isAddOnId(id) ? getAddOn(id) : null;
+}
+
+/** Add paid capacity to a lifetime plan. Unknown add-on ids are ignored. */
+export function applyAddOnsToPlan(
+  plan: Plan,
+  addOnIds: readonly string[] | null | undefined,
+): Plan {
+  let eventsPerMonth = plan.eventsPerMonth;
+  let replaySessionsPerMonth = plan.replaySessionsPerMonth;
+
+  for (const id of addOnIds ?? []) {
+    if (!isAddOnId(id)) {
+      continue;
+    }
+
+    const addOn = getAddOn(id);
+    eventsPerMonth += addOn.eventsPerMonth;
+    if (plan.replaySessionsPerMonth > 0) {
+      replaySessionsPerMonth += addOn.replaySessionsPerMonth;
+    }
+  }
+
+  return { ...plan, eventsPerMonth, replaySessionsPerMonth };
+}
+
+export function findPlanUpgrade(fromPlanId: PlanId, toPlanId: PlanId): PlanUpgrade | null {
+  return (
+    PLAN_UPGRADES.find(
+      upgrade => upgrade.fromPlanId === fromPlanId && upgrade.toPlanId === toPlanId,
+    ) ?? null
+  );
+}
+
+export function planRank(id: PlanId): number {
+  return PLAN_IDS.indexOf(id);
+}
+
 export function planHasFeature(plan: Plan | PlanId, feature: PlanFeature): boolean {
   const resolved = typeof plan === 'string' ? getPlan(plan) : plan;
 
   return resolved.features.includes(feature);
+}
+
+/** Human-readable plan names for feature-gate messages; never hardcode tiers in handlers. */
+export function describePlansWithFeature(feature: PlanFeature): string {
+  return PLANS.filter(plan => planHasFeature(plan, feature))
+    .map(plan => plan.name)
+    .join(' or ');
 }
 
 export function formatUsd(cents: number): string {
@@ -245,58 +305,11 @@ export function formatUsd(cents: number): string {
   }).format(cents / 100);
 }
 
-export function formatMonthlyPrice(plan: Plan): string {
-  return formatUsd(plan.monthlyPriceCents);
+export function formatOneTimePrice(plan: Plan): string {
+  return formatUsd(plan.priceCents);
 }
 
-export function formatAnnualPrice(plan: Plan): string {
-  return formatUsd(plan.annualPriceCents);
-}
-
-export function annualSavingsCents(plan: Plan): number {
-  return plan.monthlyPriceCents * 12 - plan.annualPriceCents;
-}
-
-export function clampTrafficTierIndex(index: number): number {
-  if (!Number.isFinite(index)) {
-    return DEFAULT_TRAFFIC_TIER_INDEX;
-  }
-
-  return Math.min(TRAFFIC_TIERS.length - 1, Math.max(0, Math.round(index)));
-}
-
-export function getTrafficTier(index: number): TrafficTier {
-  return TRAFFIC_TIERS[clampTrafficTierIndex(index)];
-}
-
-export function getTrafficEvents(planId: PlanId, index: number): number {
-  const tier = getTrafficTier(index);
-
-  return planId === 'pro' ? tier.proEventsPerMonth : tier.starterEventsPerMonth;
-}
-
-export function getTrafficPriceCents(planId: PlanId, index: number): number {
-  const tier = getTrafficTier(index);
-
-  return planId === 'pro' ? tier.proPriceCents : tier.starterPriceCents;
-}
-
-/** Annual price for a traffic tier: monthly price × 10 (two months free). */
-export function getTrafficAnnualCents(planId: PlanId, index: number): number {
-  return getTrafficPriceCents(planId, index) * 10;
-}
-
-export function getTrafficDisplayPriceCents(
-  planId: PlanId,
-  index: number,
-  billing: 'monthly' | 'annual',
-): number {
-  const monthly = getTrafficPriceCents(planId, index);
-
-  return billing === 'annual' ? Math.round((monthly * 10) / 12) : monthly;
-}
-
-export function formatTrafficEvents(events: number): string {
+export function formatEvents(events: number): string {
   if (events >= 1_000_000) {
     const millions = events / 1_000_000;
     return `${Number.isInteger(millions) ? millions : millions.toFixed(1).replace(/\.0$/, '')}M`;
