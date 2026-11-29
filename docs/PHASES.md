@@ -4271,3 +4271,58 @@ Blocked and UNVERIFIED:
   currency/country pinning in attribution. None blocks the three end-to-end
   paths verified above; each needs a separate scoped change with its own tests.
 - Verdict remains **NOT READY TO CHARGE CUSTOMERS**: R4, R5, R6 and R7 are open.
+
+## 2026-11-29 — End-to-end QA rerun: local smoke regression fixed
+
+Re-ran the full QA matrix on the QA-hardening branch after the payment
+confirmation change. The brand-propagation regression from the earlier report
+is already resolved (4/4).
+
+Fix:
+
+- `scripts/local-smoke.mjs`: the local activation helper still updated the
+  legacy `workspace.subscription_status` column, which no longer grants access
+  after paid state moved to `platform_subscription.payment_confirmed_at`. Every
+  `pnpm smoke:local` run therefore failed with `subscription_required`. The
+  helper now upserts a confirmed `platform_subscription` row (`ACTIVE`,
+  `payment_confirmed_at = now()`, 30-day period) and keeps the workspace plan
+  in sync, so the smoke exercises the same entitlement path as production.
+- `src/features/marketing/landing/sections/PricingPlans.tsx`: removed the
+  unused `TRAFFIC_TIERS` import (last actionable lint warning).
+
+Verification (all commands actually run in this session):
+
+- `npx vitest run --maxWorkers=2` → 245 files passed, 1 skipped; 1,257 tests
+  passed, 1 skipped. No failures.
+- `npx tsc --noEmit` → exit 0.
+- `npx biome format .` → 1,516 files, no fixes.
+- `npx biome lint .` → exit 0; one pre-existing `useOptionalChain` warning and
+  two `noUselessConstructor` infos in `src/test/setup.ts` /
+  `src/features/auth/server/google/config.ts`.
+- `npx tsx scripts/check-plan-facts.ts` → plan facts match `src/lib/plans.ts`.
+- `pnpm audit --prod --audit-level critical` → no known vulnerabilities.
+- Deploy smoke `node --test ...` → 17/17 pass; all deploy scripts plus
+  `scripts/local-smoke.mjs` pass `bash -n` / `node --check`.
+- `SKIP_DB_CHECK=1 pnpm build` → exit 0, compiled in 72s, postbuild ran
+  (`/tmp/opencode/qa-build.log`).
+- `node scripts/local-smoke.mjs` → register → onboarding → confirmed
+  subscription → `/api/send` → stats `1 / 1 / 1`; install status flips.
+- `node scripts/qa-functional.mjs` → 31 PASS, 1 BLOCKED
+  (`/tmp/opencode/qa-functional-rerun.log`). Tracking, paywall, billing
+  webhook confirmation/idempotency, plan-limit enforcement, tenant isolation,
+  CSRF and the analytics payment webhook all pass.
+- Extra probes: a Starter workspace is refused a second website with
+  `website-limit-reached`; `/api/billing/access` reports `paid:true` for the
+  confirmed smoke subscription; a random workspace ID returns 404.
+
+Still blocked / open:
+
+- `MONEY-01` remains BLOCKED on the Dodo API key IP allowlist (human action).
+- The public collector still trusts client-supplied `payload.ip` /
+  `payload.userAgent` for rate limiting and geo. Documented in
+  `docs/product-audit/TECHNICAL_DEBT.md`; not changed in this pass because it
+  needs a per-site limiter and a decision on server-side clients.
+- Live Dodo checkout redirect, Resend email delivery, Google OAuth completion,
+  browser replay playback, production load (R7) and a live pentest remain
+  UNVERIFIED.
+- Verdict remains **NOT READY TO CHARGE CUSTOMERS** (R4–R7 open).

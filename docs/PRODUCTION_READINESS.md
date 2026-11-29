@@ -172,6 +172,8 @@ release gate on their own.
 | 2026-11-29 | core | Collector non-billable types no longer consume quota; duplicate `eventId` returns `duplicate` and inserts one row                                                                                 | VERIFIED — 19/19 collector tests + harness         |
 | 2026-11-29 | R7   | Local-only 200-event probe, concurrency 10: 200/200 status 200, p50 420 ms, p95 602 ms, p99 656 ms                                                                                                | UNVERIFIED — not a deployed load test              |
 | 2026-11-29 | R1   | `pnpm gate` on the QA-hardening branch                                                                                                                                                            | PASS — `/tmp/opencode/qa-gate-final.log`           |
+| 2026-11-29 | core | `pnpm smoke:local` register → onboarding → confirmed `platform_subscription` → `/api/send` → stats 1/1/1; install status flips                                                                    | VERIFIED — local-smoke fix                         |
+| 2026-11-29 | R1   | Full suite on the QA branch: 245 files passed, 1 skipped; 1,257 tests passed, 1 skipped; typecheck, format, docs, deploy smoke (17/17), audit and production build (72s) all pass                 | VERIFIED — `/tmp/opencode/qa-build.log`            |
 
 ## 4. Ownership and human actions
 

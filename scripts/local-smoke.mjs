@@ -160,11 +160,43 @@ async function activateLocalWorkspace(workspaceId) {
   await client.connect();
 
   try {
+    // Paid access is derived from a provider-confirmed platform subscription,
+    // not from the legacy `workspace.subscription_status` column. Mirror the
+    // shape a successful Dodo `payment.succeeded` webhook would write so the
+    // local smoke exercises the same entitlement path as production.
+    const periodEnd = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
     const result = await client.query(
-      `update workspace
-       set subscription_status = 'active'
-       where workspace_id = $1 and deleted_at is null`,
-      [workspaceId],
+      `with updated as (
+         update workspace
+         set subscription_status = 'ACTIVE', plan_id = 'starter'
+         where workspace_id = $1 and deleted_at is null
+         returning workspace_id
+       )
+       insert into platform_subscription (
+         platform_subscription_id, workspace_id, provider_name, provider_subscription_id,
+         provider_customer_id, plan_id, interval, lifecycle_status,
+         provider_status, currency, amount_cents, current_period_start,
+         current_period_end, payment_confirmed_at, last_event_type,
+         last_event_at, last_event_priority, created_at, updated_at
+       )
+       select gen_random_uuid(), workspace_id, 'dodo', $2, $2, 'starter', 'monthly', 'ACTIVE',
+              'active', 'USD', 799, now(), $3, now(), 'payment.succeeded',
+              now(), 0, now(), now()
+       from updated
+       on conflict (workspace_id) do update set
+         provider_name = excluded.provider_name,
+         provider_subscription_id = excluded.provider_subscription_id,
+         provider_customer_id = excluded.provider_customer_id,
+         plan_id = excluded.plan_id,
+         lifecycle_status = excluded.lifecycle_status,
+         provider_status = excluded.provider_status,
+         current_period_end = excluded.current_period_end,
+         payment_confirmed_at = excluded.payment_confirmed_at,
+         last_event_type = excluded.last_event_type,
+         last_event_at = excluded.last_event_at,
+         updated_at = now()
+       returning workspace_id`,
+      [workspaceId, `smoke_${workspaceId}`, periodEnd],
     );
 
     if (result.rowCount === 1) {
