@@ -280,3 +280,48 @@ Rules:
   action: compare the captured desktop/mobile screenshots with the reference
   and watch the toggle and underline at normal speed.
 - [x] History: `docs/PHASES.md` has the dated proof, caveats and N/A record.
+
+## 11. Feature gate record — 2026-11-29 functional QA hardening
+
+- [x] Architecture: changes stay in the owning modules (`analytics/send`,
+  `billing`, `payments/webhooks`, `app-shell`) plus one versioned Prisma
+  migration. Webhook HTTP handlers remain thin; lifecycle decisions live in
+  `src/features/billing/server/service.ts` and `src/lib/billing-lifecycle.ts`.
+  No endpoint, worker, queue, cache, service, ORM or new infrastructure was
+  added. REST/OpenAPI/pagination checks are N/A because no HTTP contract changed.
+- [x] Validation and data: Dodo lifecycle order uses the verified body
+  `timestamp`; product IDs are authoritative and unknown IDs are `unsupported`;
+  a future `past_due_ends_at` is required for `PAST_DUE`. The collector schema
+  still validates every beacon and now preserves only billable `event` types.
+  The migration is additive, backfills existing rows and indexes the new
+  invoice subscription link; the Prisma client was regenerated.
+- [x] Security and tenancy: every billing read/write remains workspace-scoped.
+  Forged analytics signatures, the platform secret replayed against an
+  analytics webhook, cross-workspace reads/writes/checkout, and cross-origin
+  state changes all fail in the local harness. No secret is logged or returned;
+  Polar HMAC comparison uses a constant-time digest.
+- [x] Reliability and idempotency: duplicate webhook IDs return `duplicate`
+  with one `billing_event` row; duplicate collector `eventId` returns a
+  duplicate result with one event and one usage slot; unmatched Dodo events
+  remain retryable; out-of-order payments heal through the paid invoice link;
+  `subscription.active` alone cannot unlock paid access.
+- [x] Observability and operations: existing structured warnings cover failed
+  plan changes and payment-email failures; deploy scripts and smoke tests pass.
+  No new health, alert, backup or deployment dependency was introduced, so R6
+  boxes remain N/A for this slice with trigger: R6 work starts separately.
+- [x] Scale and cost: non-billable beacons no longer reserve quota, fixing a
+  measurable cost/quotas defect. The 200-event local probe is evidence of the
+  collector path only; R7 remains UNVERIFIED because it was not run on a
+  deployed environment with saturation or cost measurements.
+- [x] Tests: 8 targeted files passed 45/45; the full `pnpm gate` result is
+  recorded in `docs/PHASES.md`. The functional harness passed 31 checks with
+  one BLOCKED external dependency.
+- [x] History and honesty: `docs/PHASES.md` and `docs/PRODUCTION_READINESS.md`
+  record commands, artefacts, the Dodo IP blocker, and every UNVERIFIED item.
+- [ ] R4 live checkout, portal and cancellation remain BLOCKED: add the caller
+  IP to the Dodo API key allowlist or supply an unrestricted test key, then
+  rerun the real test-mode journey.
+- [ ] Browser/UAT, email delivery, OAuth completion, replay playback,
+  production load and production pentest are UNVERIFIED in this environment.
+- [ ] Deferred high findings are logged in `docs/PHASES.md` with scope reasons;
+  each requires its own reviewed change rather than a silent skip.

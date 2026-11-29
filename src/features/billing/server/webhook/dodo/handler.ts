@@ -5,8 +5,8 @@ import {
 } from '@/features/billing/lib/standard-webhook';
 import { getBillingConfig } from '@/features/billing/server/provider';
 import { processDodoWebhook } from '@/features/billing/server/service';
-import { badRequest, json, serverError, serviceUnavailable } from '@/lib/response';
 import { getBodyLimitError, readRequestBody } from '@/lib/request';
+import { badRequest, json, serverError, serviceUnavailable } from '@/lib/response';
 
 /**
  * Platform billing webhook (context A). This path is deliberately different
@@ -74,7 +74,10 @@ export async function POST(request: Request) {
       {
         id: verified.id,
         type: (event as { type: string }).type,
-        timestamp: verified.timestamp,
+        // Signature tolerance uses the delivery timestamp, but lifecycle
+        // ordering must use when the provider says the event occurred. Dodo's
+        // body timestamp can be older than a delayed delivery header.
+        timestamp: getEventTimestamp(event, verified.timestamp),
         payload: event,
       },
       config,
@@ -89,4 +92,42 @@ export async function POST(request: Request) {
       message: 'The billing event could not be processed.',
     });
   }
+}
+
+/**
+ * Dodo documents `timestamp` in the event body as the occurrence time and
+ * `webhook-timestamp` as the delivery time. Accept ISO strings and Unix
+ * seconds/milliseconds so a provider format change cannot silently fall back
+ * to delivery ordering.
+ */
+function getEventTimestamp(event: unknown, fallback: Date): Date {
+  const raw = (event as { timestamp?: unknown } | null)?.timestamp;
+
+  if (typeof raw === 'string' && raw.trim()) {
+    const numeric = Number(raw);
+
+    if (Number.isFinite(numeric)) {
+      const parsed = new Date(numeric > 1e11 ? numeric : numeric * 1000);
+
+      if (Number.isFinite(parsed.getTime())) {
+        return parsed;
+      }
+    }
+
+    const parsed = new Date(raw);
+
+    if (Number.isFinite(parsed.getTime())) {
+      return parsed;
+    }
+  }
+
+  if (typeof raw === 'number' && Number.isFinite(raw)) {
+    const parsed = new Date(raw > 1e11 ? raw : raw * 1000);
+
+    if (Number.isFinite(parsed.getTime())) {
+      return parsed;
+    }
+  }
+
+  return fallback;
 }

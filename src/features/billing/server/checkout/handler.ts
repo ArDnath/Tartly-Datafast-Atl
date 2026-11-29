@@ -1,16 +1,16 @@
 import { z } from 'zod';
+import { findBillingProduct, getBillingConfig } from '@/features/billing/server/provider';
+import { mapProviderError } from '@/features/billing/server/provider-error';
+import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import { getPublicOrigin } from '@/lib/get-base-url';
 import { DEFAULT_TRAFFIC_TIER_INDEX, PLAN_IDS, TRAFFIC_TIERS } from '@/lib/plans';
+import prisma from '@/lib/prisma';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, serviceUnavailable, tooManyRequests } from '@/lib/response';
 import { requireWorkspaceAccess } from '@/lib/workspace-auth';
-import { getBillingConfig, findBillingProduct } from '@/features/billing/server/provider';
-import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
-import { mapProviderError } from '@/features/billing/server/provider-error';
 import { recordAuditEvent } from '@/queries/prisma';
-import prisma from '@/lib/prisma';
 
 const MAX_TIER_INDEX = TRAFFIC_TIERS.length - 1;
 
@@ -88,6 +88,8 @@ export async function POST(request: Request) {
       lifecycleStatus: true,
       cancelAtPeriodEnd: true,
       currentPeriodEnd: true,
+      paymentConfirmedAt: true,
+      pastDueEndsAt: true,
       providerSubscriptionId: true,
     },
   });
@@ -98,6 +100,8 @@ export async function POST(request: Request) {
       lifecycleStatus: existing.lifecycleStatus,
       cancelAtPeriodEnd: existing.cancelAtPeriodEnd,
       currentPeriodEnd: existing.currentPeriodEnd,
+      paymentConfirmedAt: existing.paymentConfirmedAt,
+      pastDueEndsAt: existing.pastDueEndsAt,
     })
   ) {
     return badRequest({

@@ -11,10 +11,32 @@ function secureCompare(left: string, right: string) {
   );
 }
 
-function getSecretBytes(secret: string) {
-  // Polar's SDK base64-encodes the configured secret before passing it to the
-  // Standard Webhooks library, which decodes it back to these original bytes.
-  return Buffer.from(secret, 'utf8');
+/**
+ * Polar endpoints created on or after 2026-09-08 use Standard Webhooks: strip
+ * `whsec_` and base64-decode the remainder. Older endpoints sign with the UTF-8
+ * bytes of the full secret. Accept both so existing connections keep working
+ * while newly provisioned endpoints stop rejecting every valid delivery.
+ */
+function getSecretKeys(secret: string): Buffer[] {
+  const keys = [Buffer.from(secret, 'utf8')];
+  const encoded = secret.trim().replace(/^whsec_/, '');
+
+  if (encoded) {
+    try {
+      const decoded = Buffer.from(encoded, 'base64');
+
+      if (
+        decoded.length >= 16 &&
+        decoded.toString('base64').replace(/=+$/, '') === encoded.replace(/=+$/, '')
+      ) {
+        keys.push(decoded);
+      }
+    } catch {
+      // Keep the legacy key only when the suffix is not valid base64.
+    }
+  }
+
+  return keys;
 }
 
 function getSignatures(signatureHeader: string) {
@@ -57,12 +79,11 @@ export function verifyPolarSignature(
   }
 
   const signedPayload = `${webhookId}.${webhookTimestamp}.${payload}`;
-  const expected = crypto
-    .createHmac('sha256', getSecretBytes(webhookSecret))
-    .update(signedPayload)
-    .digest('base64');
+  const signatures = getSignatures(webhookSignature);
 
-  return getSignatures(webhookSignature).some(({ signature }) =>
-    secureCompare(signature, expected),
-  );
+  return getSecretKeys(webhookSecret).some(key => {
+    const expected = crypto.createHmac('sha256', key).update(signedPayload).digest('base64');
+
+    return signatures.some(({ signature }) => secureCompare(signature, expected));
+  });
 }

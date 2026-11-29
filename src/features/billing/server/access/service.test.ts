@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import prisma from '@/lib/prisma';
 import { getBillingConfig } from '@/features/billing/server/provider';
+import prisma from '@/lib/prisma';
 import { getWorkspaceBillingAccess } from './service';
 
 vi.mock('@/lib/prisma', () => ({
@@ -41,6 +41,8 @@ test('a confirmed subscription is paid and needs no checkout', async () => {
       lifecycleStatus: 'ACTIVE',
       cancelAtPeriodEnd: false,
       currentPeriodEnd: new Date('2027-01-01T00:00:00.000Z'),
+      paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+      pastDueEndsAt: null,
     },
   });
 

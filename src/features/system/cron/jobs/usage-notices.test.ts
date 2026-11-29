@@ -14,6 +14,19 @@ function createClient(periods: any[]) {
   };
 }
 
+function confirmedSubscription(overrides: Record<string, unknown> = {}) {
+  return {
+    planId: 'starter',
+    trafficTierIndex: null,
+    lifecycleStatus: 'ACTIVE',
+    cancelAtPeriodEnd: false,
+    currentPeriodEnd: PERIOD_END,
+    paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+    pastDueEndsAt: null,
+    ...overrides,
+  };
+}
+
 function period(overrides: Record<string, unknown> = {}) {
   return {
     workspaceId: 'workspace-1',
@@ -26,7 +39,7 @@ function period(overrides: Record<string, unknown> = {}) {
       name: 'Acme',
       planId: 'starter',
       subscriptionStatus: 'active',
-      platformSubscription: null,
+      platformSubscription: confirmedSubscription(),
       owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
     },
     ...overrides,
@@ -91,7 +104,7 @@ describe('usage notices job', () => {
           name: 'Suspended',
           planId: 'starter',
           subscriptionStatus: 'active',
-          platformSubscription: null,
+          platformSubscription: confirmedSubscription(),
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
         },
       }),
@@ -115,6 +128,29 @@ describe('usage notices job', () => {
     expect(result.scanned).toBe(2);
   });
 
+  test('skips an authorised subscription with no confirmed payment', async () => {
+    const client = createClient([
+      period({
+        workspace: {
+          name: 'Unconfirmed',
+          planId: 'starter',
+          subscriptionStatus: 'active',
+          platformSubscription: confirmedSubscription({
+            lifecycleStatus: 'INCOMPLETE',
+            paymentConfirmedAt: null,
+          }),
+          owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
+        },
+      }),
+    ]);
+    const send = vi.fn(async (_message: any) => {});
+
+    const result = await runUsageNoticeJob({ ...options, client, send });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
+  });
+
   test('leaves the timestamp unset when the email provider fails', async () => {
     const client = createClient([period()]);
     const send = vi.fn(async () => {
@@ -136,13 +172,11 @@ describe('usage notices job', () => {
           name: 'Acme',
           planId: 'pro',
           subscriptionStatus: 'active',
-          platformSubscription: {
+          platformSubscription: confirmedSubscription({
             planId: 'pro',
             trafficTierIndex: 0,
-            lifecycleStatus: 'ACTIVE',
-            cancelAtPeriodEnd: false,
             currentPeriodEnd: new Date('2026-12-08T00:00:00.000Z'),
-          },
+          }),
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
         },
       }),
@@ -166,12 +200,10 @@ describe('usage notices job', () => {
           name: 'Acme',
           planId: 'starter',
           subscriptionStatus: 'incomplete',
-          platformSubscription: {
+          platformSubscription: confirmedSubscription({
             planId: 'pro',
-            lifecycleStatus: 'ACTIVE',
-            cancelAtPeriodEnd: false,
             currentPeriodEnd: new Date('2026-12-15T00:00:00.000Z'),
-          },
+          }),
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
         },
       }),

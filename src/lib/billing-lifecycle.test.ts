@@ -50,15 +50,48 @@ describe('platform billing lifecycle', () => {
   });
 
   test('only confirmed or grace-period subscriptions unlock paid features', () => {
-    expect(billingSubscriptionHasAccess({ lifecycleStatus: 'ACTIVE' }, now)).toBe(true);
-    expect(billingSubscriptionHasAccess({ lifecycleStatus: 'TRIALING' }, now)).toBe(true);
-    expect(billingSubscriptionHasAccess({ lifecycleStatus: 'PAST_DUE' }, now)).toBe(true);
+    const confirmedAt = new Date(now.getTime() - 60_000);
+    const future = new Date(now.getTime() + 86_400_000);
+    const past = new Date(now.getTime() - 86_400_000);
+
+    expect(
+      billingSubscriptionHasAccess(
+        { lifecycleStatus: 'ACTIVE', paymentConfirmedAt: confirmedAt },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      billingSubscriptionHasAccess(
+        { lifecycleStatus: 'TRIALING', paymentConfirmedAt: confirmedAt },
+        now,
+      ),
+    ).toBe(true);
+    expect(billingSubscriptionHasAccess({ lifecycleStatus: 'ACTIVE' }, now)).toBe(false);
+    expect(
+      billingSubscriptionHasAccess(
+        { lifecycleStatus: 'PAST_DUE', paymentConfirmedAt: confirmedAt, pastDueEndsAt: future },
+        now,
+      ),
+    ).toBe(true);
+    expect(
+      billingSubscriptionHasAccess(
+        { lifecycleStatus: 'PAST_DUE', paymentConfirmedAt: confirmedAt },
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      billingSubscriptionHasAccess(
+        { lifecycleStatus: 'PAST_DUE', paymentConfirmedAt: confirmedAt, pastDueEndsAt: past },
+        now,
+      ),
+    ).toBe(false);
     expect(billingSubscriptionHasAccess({ lifecycleStatus: 'SUSPENDED' }, now)).toBe(false);
     expect(billingSubscriptionHasAccess({ lifecycleStatus: 'EXPIRED' }, now)).toBe(false);
     expect(billingSubscriptionHasAccess(null, now)).toBe(false);
   });
 
   test('cancel-at-period-end keeps access until the paid period ends', () => {
+    const confirmedAt = new Date(now.getTime() - 86_400_000);
     const future = new Date(now.getTime() + 86_400_000);
     const past = new Date(now.getTime() - 86_400_000);
 
@@ -68,6 +101,7 @@ describe('platform billing lifecycle', () => {
           lifecycleStatus: 'CANCELLED',
           cancelAtPeriodEnd: true,
           currentPeriodEnd: future,
+          paymentConfirmedAt: confirmedAt,
         },
         now,
       ),
@@ -78,6 +112,17 @@ describe('platform billing lifecycle', () => {
           lifecycleStatus: 'CANCELLED',
           cancelAtPeriodEnd: true,
           currentPeriodEnd: past,
+          paymentConfirmedAt: confirmedAt,
+        },
+        now,
+      ),
+    ).toBe(false);
+    expect(
+      billingSubscriptionHasAccess(
+        {
+          lifecycleStatus: 'CANCELLED',
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: future,
         },
         now,
       ),

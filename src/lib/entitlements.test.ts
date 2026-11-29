@@ -44,6 +44,8 @@ test('an active platform subscription is paid and is not a setup allowance', asy
       lifecycleStatus: 'ACTIVE',
       cancelAtPeriodEnd: false,
       currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
+      paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+      pastDueEndsAt: null,
     },
   } as any);
 
@@ -57,6 +59,31 @@ test('an active platform subscription is paid and is not a setup allowance', asy
     setup: false,
   });
   expect(entitlements?.plan?.eventsPerMonth).toBe(10_000_000);
+});
+
+test('an authorised but unconfirmed subscription has no paid access', async () => {
+  vi.mocked(prisma.client.workspace.findFirst as any).mockResolvedValue({
+    id: 'workspace-1',
+    planId: 'starter',
+    subscriptionStatus: 'active',
+    platformSubscription: {
+      planId: 'starter',
+      trafficTierIndex: null,
+      lifecycleStatus: 'INCOMPLETE',
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      paymentConfirmedAt: null,
+      pastDueEndsAt: null,
+    },
+  } as any);
+
+  const entitlements = await getWorkspaceEntitlements('workspace-1');
+
+  expect(entitlements).toMatchObject({
+    active: false,
+    setup: true,
+    subscriptionStatus: 'INCOMPLETE',
+  });
 });
 
 test('an unpaid workspace gets onboarding setup allowances but no paid access', async () => {
@@ -78,7 +105,7 @@ test('an unpaid workspace gets onboarding setup allowances but no paid access', 
   expect(entitlementsHaveFeature(entitlements, 'revenue_attribution')).toBe(false);
 });
 
-test('a trialing legacy subscription still counts as paid access', async () => {
+test('a confirmed trialing subscription counts as paid access', async () => {
   vi.mocked(prisma.client.workspace.findFirst as any).mockResolvedValue({
     id: 'workspace-1',
     planId: 'starter',
@@ -89,6 +116,8 @@ test('a trialing legacy subscription still counts as paid access', async () => {
       lifecycleStatus: 'TRIALING',
       cancelAtPeriodEnd: false,
       currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
+      paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+      pastDueEndsAt: null,
     },
   } as any);
 

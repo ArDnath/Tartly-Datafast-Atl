@@ -3957,3 +3957,317 @@ section removal, with no system memory pressure (≈4.2 GB available after).
 **UNVERIFIED:** full `pnpm gate:test` with coverage was interrupted by the
 user's follow-up instruction and not re-run. No commit was made: the working
 tree contains extensive pre-existing user changes that were left untouched.
+
+### 2026-11-26 — Compact, framework-aware install card (DataFast-style)
+
+Owner request: the tracker install step was a tall, jargon-heavy card. Make it
+a compact, one-screen, framework-aware experience like DataFast's
+`step=script`, in both onboarding and Settings → Tracking, and add a named
+onboarding stepper.
+
+Shipped:
+
+- `src/features/websites/components/InstallExperience.tsx`: removed the
+  duplicate full-width "Install with AI" card (the copy/agent method switch is
+  now the only AI affordance); the happy-path "No security-policy changes
+  needed." notice no longer renders (only first-party, strict-dynamic, and
+  blocked cases do); the code panel is one compact header row (label + path +
+  copy control) with the language chip and footer row removed; the detected host
+  now appears once as an inline `Detected Next.js · Follow the Next.js guide`
+  row linking to `/docs/install#<slug>`. The status card's **Check now** now
+  re-runs both the site preflight and the event verification, so onboarding has
+  a single check affordance; Settings keeps **Re-check install** (no status
+  card).
+- `InstallExperience.module.css`: dropped `.aiCard*`, `.codeLanguage`,
+  `.codeFooter`; tightened `.root` gap and `.codeBlock` height; added
+  `.guideRow`.
+- `OnboardingFlow.tsx` + `Onboarding.module.css`: replaced the `1 of 3` counter
+  with a named stepper (Add site → Install script → Attribute revenue optional),
+  `aria-current="step"`, non-active labels hidden below 640px; widened the
+  tracker step column to 560px via `[data-step="tracker"]`.
+- Tests updated to the new surface (`TrackerStep.test.tsx`,
+  `WebsiteTrackingCode.test.tsx`); the checks' intent is preserved.
+
+Verification (resource-light, per owner constraint — no `pnpm gate`, no build,
+no installs): `biome check` clean on all seven edited files; `tsc --noEmit`
+reports only a pre-existing error in the untracked
+`src/features/onboarding/background/OnboardingGlobe.tsx` (not touched here);
+`vitest run TrackerStep + WebsiteTrackingCode + OnboardingFlow` → 3 files, 20
+tests, all passing.
+
+**UNVERIFIED:** the in-browser one-screen feel, stepper states, the inline
+guide link, and the 560px column need a human with the dev server. No commit
+was made.
+
+### 2026-11-26 — Onboarding tracker step reduced to one simple script
+
+Owner feedback on the previous card: still too complex. Step 2 must be one
+simple script, matching DataFast's `step=script` screen.
+
+Shipped:
+
+- New `src/features/onboarding/steps/TrackerInstallCard.tsx`: a four-tab row
+  (`Script · npm · Shopify · WordPress`, the last three marked **Soon**), one
+  helper line with the guides link, a single plain `<script>` with a corner copy
+  control, one inline `If you're using Next.js, follow this guide` row, and no
+  other chrome. Only the Script tab installs; the three "Soon" tabs show a
+  coming-soon panel with no snippet.
+- `src/features/onboarding/steps/TrackerStep.tsx` rewritten: heading + the card
+  - one quiet status line (5s `onboarding/verify` poll) + one full-width
+    **OK, I've installed the script** button. Removed the CSP notice, first-party
+    mode, AI/agent method switch, copy-diagnostic, status card, and Back button
+    (the header back already handles back).
+- `Onboarding.module.css`: added the `.install*` styles (card, tabs, helper,
+  code box, copy, guide row, status).
+- The advanced install (host detection, CSP analysis, first-party proxy, agent
+  prompt, diagnostic, status card) still lives in Settings → Tracking via the
+  unchanged `InstallExperience`.
+- Tests rewritten (`TrackerStep.test.tsx`) for the simple card; docs updated.
+
+`npm`, `Shopify`, and `WordPress` now render as tabs marked **Soon** (owner
+follow-up): selecting one shows a "coming soon" panel that points back to the
+Script tab, and no snippet is faked. The "cookieless tracking (Pro)" checkbox is
+omitted — this product has no cookieless mode.
+
+Verification (resource-light): `biome check` clean on the five changed files;
+`tsc --noEmit` reports only the pre-existing untracked
+`background/OnboardingGlobe.tsx` error; `vitest run TrackerStep +
+WebsiteTrackingCode + OnboardingFlow` → 3 files, 16 tests, all passing.
+
+**UNVERIFIED:** the in-browser look against the DataFast reference. No commit
+was made.
+
+### 2026-11-27 — Onboarding tracker install replaced with one universal agent prompt
+
+Owner feedback: the four-tab snippet card still asked the user to understand
+installation. Step 2 must give one prompt that a coding agent can execute on
+any stack, with Next.js hardened against the failures seen before.
+
+Shipped:
+
+- New `src/features/docs/agent-prompt.ts` with
+  `buildUniversalAgentPrompt`. The brief is self-contained (website ID, both
+  snippet modes, framework recipes, host proxies, verification, report) and
+  includes: stack detection commands; one recipe each for Next.js App Router,
+  Next.js Pages Router, React/Vite/CRA, Vite/Vue/Svelte, Astro, Remix/React
+  Router 7, SvelteKit, Nuxt, Angular, static site generators, server-rendered
+  templates, Shopify, WordPress, and website builders; the first-party proxy
+  route for Next.js, Vercel, Netlify, and Cloudflare; the Next.js failure table
+  (bundled script, only-first-pageview, duplicate pageviews, CSP, blockers,
+  `%5F` path, static export, wrong origin, rejected events); the History-API
+  fallback; the CSP nonce rule; the revenue-link handoff; and a network/console
+  verification checklist. The prompt explicitly forbids weakening CSP, faking
+  an event, moving the website ID into a secret, and importing the tracker into
+  the bundle.
+- `src/features/docs/install-guides.ts`: `buildAgentPrompt` now delegates to
+  the universal builder and accepts `detectedHostId`. The selected guide is only
+  a stack hint, so onboarding and Settings share one brief.
+- New `src/features/onboarding/steps/TrackerAgentPrompt.tsx`: one card with a
+  detected-stack badge, a short helper line, the generated prompt in a scrollable
+  code box with a copy action, three capability points, and a manual-guide
+  fallback link. It uses the existing five-second preflight for host/CSP
+  detection; Next.js, Vercel, Netlify, and Cloudflare default to first-party.
+- `src/features/onboarding/steps/TrackerStep.tsx` now renders the agent card
+  under the same “Install the tracker” heading, keeps the 5s event-store
+  verification line, and keeps the “OK, I’ve installed the script” button.
+- Deleted `src/features/onboarding/steps/TrackerInstallCard.tsx` (tabs, manual
+  snippet, Next.js guide link). No npm/Shopify/WordPress “Soon” tabs remain;
+  their recipes are inside the prompt.
+- `src/features/onboarding/Onboarding.module.css`: added the `.agent*` card,
+  header, badge, code box, prompt, and points styles; the prompt is capped at
+  300px with reduced-motion copy-button transitions.
+- `src/features/websites/components/InstallExperience.tsx` now passes
+  `detectedHostId`, so the Settings agent prompt also selects the right proxy.
+- `src/features/onboarding/background/OnboardingGlobe.tsx`: corrected the
+  pre-existing TS 5.7 typed-array annotation
+  (`buildCoast(): Float32Array<ArrayBuffer>`) that blocked `tsc --noEmit`.
+
+Verification:
+
+- `NODE_ENV=test pnpm vitest run src/features/docs/agent-prompt.test.ts
+  src/features/docs/install-guides.test.ts
+  src/features/onboarding/steps/TrackerStep.test.tsx` → 3 files, 32 tests
+  passed.
+- `NODE_ENV=test pnpm typecheck` → exit 0.
+- `NODE_ENV=test pnpm exec biome check --write` on the nine changed files →
+  clean after formatting.
+
+**UNVERIFIED:** the card’s visual parity in a browser and a real install
+against a live Next.js app. The prompt and proxy templates are unit-tested for
+content and shape, not executed against a deployed customer site. Human action:
+open onboarding with a real domain, paste the prompt into a coding agent, and
+confirm the first event through the live check. No commit was made.
+
+## 2026-11-27 — Agent install prompt hardening (tracker upstream + website registration)
+
+Diagnosed an ariyaman.in install that was stuck on "waiting for first event":
+the first-party proxy defaulted to `http://localhost:3000`, so every proxied
+request returned 502 in production, and the production Tartly instance
+returned 400 "Website not found." because the website ID was local-only.
+
+Fixed in the product (not the customer site):
+
+- `src/features/docs/agent-prompt.ts`: added a fact and two failure-table rows
+  warning that `TARTLY_ORIGIN` must be the production Tartly origin
+  (`https://tartly.in`), never localhost, and that a 400 "Website not found."
+  means the site is not registered on that instance; tightened the verify step
+  to reject 502/400 responses.
+- `src/features/docs/first-party-proxies.ts`: added a warning comment above
+  every `const TARTLY_ORIGIN = 'https://tartly.in';` in the four proxy
+  templates.
+- `docs/INSTALL_FIRST_PARTY.md`: added a "Common failures and fixes" table
+  covering the 502/400/404 and undefined/duplicate-pageview cases.
+
+Verification: `pnpm vitest run src/features/docs/` → 37 tests passed;
+`pnpm tsc --noEmit` → exit 0; `pnpm docs:check` → plan facts match.
+
+## 2026-11-28 — Production readiness QA pass (tracking, paywall, payment)
+
+Scope: functional QA of tracking ingestion, paywall, platform billing (context A),
+analytics payment webhooks (context B), tenant isolation, CSRF, and smoke.
+
+Changes:
+
+- `src/lib/date.ts`: import `getTimezoneOffset` and `utcToZonedTime` from their
+  date-fns-tz subpaths so the module loads under Node ESM/tsx as well as
+  Next.js and Vitest.
+- `scripts/qa-functional.mjs`: send a browser User-Agent so the collector does
+  not classify requests as bots; use `eventId` for the idempotency case; check
+  `/signup` instead of the non-existent `/register` route; fix lint/format
+  issues in the harness.
+
+Verification:
+
+- `pnpm vitest run` → 245 files, 1241 passed, 1 skipped, 0 failed.
+- `pnpm typecheck` → exit 0.
+- `pnpm gate:format`, `pnpm gate:lint`, `pnpm docs:check`, `pnpm gate:deploy-smoke` → pass.
+- `SKIP_DB_CHECK=1 pnpm build` → compiled successfully; postbuild exit 0.
+- `node scripts/local-smoke.mjs` → ingestion, analytics query, and install
+  status reminder pass.
+- `node scripts/qa-functional.mjs` → 28 PASS, 1 FAIL.
+
+Remaining blocker:
+
+- `MONEY-01` Dodo checkout creation returns
+  `IP_ADDRESS_NOT_ALLOWED` for this environment's public IP. This is a Dodo API
+  key allowlist/credential issue, not an application defect. Human action: add
+  the deployment host IP to the Dodo API key allowlist (or use an unrestricted
+  test key), then rerun `MONEY-01`.
+
+UNVERIFIED: live browser E2E, real Dodo test-mode checkout redirect, email
+delivery, Google OAuth completion, session replay playback, load/performance
+under production traffic, and restore from off-host backup.
+
+## 2026-11-29 — Functional QA sweep and event-data/events fix
+
+- Ran `pnpm gate`-adjacent checks: format, lint, typecheck, docs:check,
+  deploy-smoke all pass; production build (`SKIP_DB_CHECK=1 pnpm build`) exits 0;
+  full Vitest suite 245 files, 1241 passed, 1 skipped.
+- Local smoke (`scripts/local-smoke.mjs`) passed: ingestion, analytics query,
+  install-status flip.
+- `scripts/qa-functional.mjs` against the local dev server: 30 PASS, 1 FAIL
+  (MONEY-01 checkout session creation returns `IP_ADDRESS_NOT_ALLOWED` for this
+  environment's public IP — environment/allowlist issue, not a code bug;
+  documented as UNVERIFIED).
+- Page sweep of all app routes and API GET sweep: no 5xx except one
+  (`/api/websites/[id]/event-data/events` returned 500 under PostgreSQL).
+- Fixed: `src/features/analytics/server/queries/sql/events/getEventDataEvents.ts`
+  relational (non-event) branch now groups by
+  `website_event.event_name, event_data.data_key, event_data.data_type` (was
+  missing, causing "column must appear in GROUP BY" under Postgres). Endpoint
+  now returns 200.
+- CRUD smoke (segment, report, api-key, batch) passed; legacy boards/pixels/links
+  correctly return "disabled"; website creation correctly enforces the Starter
+  1-website limit.
+- UNVERIFIED: live browser E2E, real Dodo test-mode checkout redirect, email
+  delivery, Google OAuth completion, session replay playback under production
+  traffic, restore from off-host backup.
+
+## 2026-11-29 — Production QA hardening: payment confirmation and collector idempotency
+
+Scope: functional, integration, system, security, compatibility, smoke, sanity and
+regression QA of tracking, platform billing (context A) and customer payment
+attribution (context B). No plan, brand, or analytics-engine rewrite occurred.
+
+Findings fixed with tests:
+
+- `src/features/analytics/server/send/handler.ts`: only `type === 'event'` may
+  reserve billable usage. `identify`, `performance` and `linker` beacons no
+  longer burn quota or trigger the paywall. `saveEvent` now receives the client
+  `eventId`; duplicate unique-constraint retries return
+  `{ ok: true, duplicate: true }` instead of counting a second event. Collector
+  suite: 19/19; harness `TRACK-03` confirms one row and one usage slot.
+- `src/features/payments/server/webhooks/polar-webhook.ts` and its Dodo, Polar
+  and Stripe analytics handlers: Polar signature verification accepts Standard
+  Webhooks secrets and legacy UTF-8 secrets with constant-time comparison.
+  Polar suite: 3/3; harness `SEC-02`/`SEC-03`/`PAY-01` pass.
+- `src/features/billing/server/change-plan/handler.ts`: the selected Monthly or
+  Annual toggle is honoured; a provider 409 stays a 409 with a structured log
+  instead of being masked as 503. Suite: 5/5.
+- `src/features/billing/server/webhook/dodo/handler.ts`: lifecycle ordering uses
+  the Dodo body `timestamp`, not the delivery `webhook-timestamp`. Suite: 5/5.
+- `src/features/billing/server/service.ts`, `src/lib/billing-lifecycle.ts` and
+  all access readers: `subscription.active` is mandate authorisation only and
+  maps to `INCOMPLETE`. Paid access now requires `paymentConfirmedAt`;
+  `payment.succeeded` or `subscription.renewed` confirms it. An out-of-order
+  payment can confirm a later subscription through the paid invoice's
+  `providerSubscriptionId`. `PAST_DUE` requires a future provider
+  `past_due_ends_at`. Legacy `workspace.subscriptionStatus` strings no longer
+  grant access. Provider-issued product IDs are authoritative; an unknown
+  product ID returns `unsupported` even when metadata claims a plan. Unmatched
+  Dodo events remain retryable so a later replay can heal tenant-resolution
+  failures.
+- Schema: `prisma/schema.prisma` adds `paymentConfirmedAt` and `pastDueEndsAt`
+  to `PlatformSubscription` and `providerSubscriptionId` to `BillingInvoice`.
+  `prisma/migrations/20261129120000_billing_payment_confirmation/migration.sql`
+  adds the columns, backfills existing paid invoices/subscriptions, and indexes
+  the invoice subscription link. Prisma client regeneration exited 0.
+- `src/features/app-shell/AppBillingGate.tsx`: `/app/settings/billing` stays
+  reachable while payment is required. Suite: 4/4. Brand propagation regression
+  remains 4/4.
+
+Verification:
+
+- Pre-fix reproduction: `/tmp/opencode/qa-billing-before.log` showed `PAST_DUE`
+  access expected true but false, and a confirmed active subscription expected
+  `ACTIVE` but got `INCOMPLETE`.
+- Targeted billing suites after the fix: 8 files, 45 passed, 0 failed
+  (`/tmp/opencode/qa-billing-targeted-3.log`).
+- `pnpm gate:typecheck` → exit 0 after typing transaction operations as
+  `Prisma.PrismaPromise<unknown>[]`.
+- `pnpm gate:format` and `pnpm gate:lint` → pass (lint reports only pre-existing
+  informational warnings in unrelated files).
+- `node scripts/qa-functional.mjs` against the local dev server → 31 PASS,
+  1 BLOCKED (`/tmp/opencode/qa-functional-final.log`). `MONEY-03`,
+  `MONEY-03b` and `MONEY-04` pass; `MONEY-01` is BLOCKED.
+- Local-only load probe on throwaway website
+  `06d25a9c-ff26-4306-9592-f389ca280095`: 200 events, concurrency 10, 23.5
+  req/s, 200/200 status 200, p50 420 ms, p95 602 ms, p99 656 ms, max 665 ms.
+  This is not R7 proof.
+- Security header spot check on `/pricing`: CSP, `nosniff`, `frame-ancestors`
+  and referrer policy present.
+- Full `pnpm gate`: PASS — `/tmp/opencode/qa-gate-final.log`; 245 files passed,
+  1 skipped; 1,257 tests passed, 1 skipped; coverage 67.41% statements,
+  58.28% branches, 66.34% functions, 68.15% lines; production build exit 0.
+
+Blocked and UNVERIFIED:
+
+- `MONEY-01`: Dodo rejected the caller IP:
+  `400 {"code":"IP_ADDRESS_NOT_ALLOWED","message":"The IP address ... is not in the IP allowlist of this API key."}`.
+  Human action: add the deployment/caller IP to the Dodo API key allowlist or
+  provide an unrestricted test key, then rerun `MONEY-01`. The IP changes
+  between local egress sessions; the harness correctly classifies this as
+  BLOCKED, not a product defect.
+- Live browser E2E/UAT is UNVERIFIED: no desktop browser is connected to this
+  session. Resend emails, Google OAuth completion, replay playback, production
+  load (R7), production pentest, real Dodo checkout redirect and real provider
+  payload field names remain UNVERIFIED.
+- `ua-parser-js@2.0.10` reports `AGPL-3.0-or-later`. Human action: replace it
+  with a permissive parser or obtain a commercial licence before launch.
+- Deferred high findings, recorded rather than silently skipped: cancellation
+  flag precedence on late subscription snapshots, Stripe subscription dedupe
+  heuristic, manual API `sessionId` naming, PG/ClickHouse partial writes on
+  collector failure, collector payload-supplied `ip`/`userAgent`, and
+  currency/country pinning in attribution. None blocks the three end-to-end
+  paths verified above; each needs a separate scoped change with its own tests.
+- Verdict remains **NOT READY TO CHARGE CUSTOMERS**: R4, R5, R6 and R7 are open.

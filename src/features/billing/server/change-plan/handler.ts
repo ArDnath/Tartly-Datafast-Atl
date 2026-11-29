@@ -1,17 +1,18 @@
 import { z } from 'zod';
+import { findBillingProduct, getBillingConfig } from '@/features/billing/server/provider';
+import { mapProviderError } from '@/features/billing/server/provider-error';
+import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
 import { DEFAULT_TRAFFIC_TIER_INDEX, PLAN_IDS, TRAFFIC_TIERS } from '@/lib/plans';
+import prisma from '@/lib/prisma';
 import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, serviceUnavailable } from '@/lib/response';
 import { requireWorkspaceAccess } from '@/lib/workspace-auth';
-import prisma from '@/lib/prisma';
 import { recordAuditEvent } from '@/queries/prisma';
-import { findBillingProduct, getBillingConfig } from '@/features/billing/server/provider';
-import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
-import { mapProviderError } from '@/features/billing/server/provider-error';
 
 const schema = z.strictObject({
   workspaceId: z.uuid(),
   planId: z.enum(PLAN_IDS),
+  interval: z.enum(['monthly', 'annual']).optional(),
   tierIndex: z
     .number()
     .int()
@@ -75,7 +76,10 @@ export async function POST(request: Request) {
     });
   }
 
-  const interval = subscription.interval === 'annual' ? 'annual' : 'monthly';
+  // The displayed price comes from the caller's Monthly/Annual selection.
+  // Using the stored interval here would charge the old cadence after an
+  // active subscriber switches the toggle.
+  const interval = body.interval ?? (subscription.interval === 'annual' ? 'annual' : 'monthly');
   const currentTierIndex = subscription.trafficTierIndex ?? DEFAULT_TRAFFIC_TIER_INDEX;
   const tierIndex = body.tierIndex ?? currentTierIndex;
 
@@ -120,6 +124,7 @@ export async function POST(request: Request) {
         toPlanId: body.planId,
         fromTierIndex: currentTierIndex,
         toTierIndex: tierIndex,
+        interval,
         provider: 'dodo',
       },
     });

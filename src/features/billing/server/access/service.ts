@@ -1,8 +1,8 @@
+import type { WorkspaceBillingAccess } from '@/features/billing/lib/access';
+import { getBillingConfig } from '@/features/billing/server/provider';
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import { isPlanId } from '@/lib/plans';
 import prisma from '@/lib/prisma';
-import type { WorkspaceBillingAccess } from '@/features/billing/lib/access';
-import { getBillingConfig } from '@/features/billing/server/provider';
 
 /**
  * One query for the app-shell guard. This is a read-only view: it never
@@ -27,6 +27,8 @@ export async function getWorkspaceBillingAccess(
           lifecycleStatus: true,
           cancelAtPeriodEnd: true,
           currentPeriodEnd: true,
+          paymentConfirmedAt: true,
+          pastDueEndsAt: true,
         },
       },
     },
@@ -37,16 +39,20 @@ export async function getWorkspaceBillingAccess(
   }
 
   const subscription = workspace.platformSubscription;
+  // A legacy `workspace.subscriptionStatus` string is display data, not payment
+  // proof. Only a provider-confirmed platform subscription grants paid access.
   const paid = subscription
     ? billingSubscriptionHasAccess(
         {
           lifecycleStatus: subscription.lifecycleStatus,
           cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
           currentPeriodEnd: subscription.currentPeriodEnd,
+          paymentConfirmedAt: subscription.paymentConfirmedAt,
+          pastDueEndsAt: subscription.pastDueEndsAt,
         },
         now,
       )
-    : workspace.subscriptionStatus === 'active' || workspace.subscriptionStatus === 'trialing';
+    : false;
   const config = getBillingConfig();
   const planId = subscription?.planId ?? workspace.planId;
 

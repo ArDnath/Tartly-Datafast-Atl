@@ -2,12 +2,12 @@ import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import {
   getPlan,
   getPlanOrNull,
-  resolvePlanForTrafficTier,
-  SETUP_MEMBERS,
-  SETUP_WEBSITES,
   type Plan,
   type PlanFeature,
   planHasFeature,
+  resolvePlanForTrafficTier,
+  SETUP_MEMBERS,
+  SETUP_WEBSITES,
 } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 
@@ -49,6 +49,8 @@ export async function getWorkspaceEntitlements(
           lifecycleStatus: true,
           cancelAtPeriodEnd: true,
           currentPeriodEnd: true,
+          paymentConfirmedAt: true,
+          pastDueEndsAt: true,
         },
       },
     },
@@ -59,16 +61,20 @@ export async function getWorkspaceEntitlements(
   }
 
   const subscription = workspace.platformSubscription;
+  // The workspace status column is display/legacy data. Paid entitlement is
+  // derived only from a provider-confirmed platform subscription.
   const active = subscription
     ? billingSubscriptionHasAccess(
         {
           lifecycleStatus: subscription.lifecycleStatus,
           cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
           currentPeriodEnd: subscription.currentPeriodEnd,
+          paymentConfirmedAt: subscription.paymentConfirmedAt,
+          pastDueEndsAt: subscription.pastDueEndsAt,
         },
         now,
       )
-    : workspace.subscriptionStatus === 'active' || workspace.subscriptionStatus === 'trialing';
+    : false;
 
   const planId = subscription?.planId ?? workspace.planId;
   const basePlan = getPlanOrNull(planId) || getPlan('starter');

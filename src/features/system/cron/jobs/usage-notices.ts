@@ -1,6 +1,6 @@
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
-import { getPublicOrigin } from '@/lib/get-base-url';
 import { sendUsageNoticeEmail, type UsageNoticeEmail } from '@/lib/email';
+import { getPublicOrigin } from '@/lib/get-base-url';
 import { getPlan, getPlanOrNull, resolvePlanForTrafficTier } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { EVENT_GRACE, getUsagePeriodRange, getUsageStatus } from '@/lib/usage';
@@ -72,6 +72,8 @@ export async function runUsageNoticeJob({
               lifecycleStatus: true,
               cancelAtPeriodEnd: true,
               currentPeriodEnd: true,
+              paymentConfirmedAt: true,
+              pastDueEndsAt: true,
             },
           },
           owner: {
@@ -98,10 +100,12 @@ export async function runUsageNoticeJob({
             lifecycleStatus: subscription.lifecycleStatus,
             cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
             currentPeriodEnd: subscription.currentPeriodEnd,
+            paymentConfirmedAt: subscription.paymentConfirmedAt,
+            pastDueEndsAt: subscription.pastDueEndsAt,
           },
           now,
         )
-      : workspace.subscriptionStatus === 'active' || workspace.subscriptionStatus === 'trialing';
+      : false;
 
     // Setup-only workspaces have no paid plan. They get an in-app setup
     // allowance message, not a plan-limit email that would be misleading.

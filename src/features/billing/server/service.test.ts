@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, test, vi } from 'vitest';
-import { processDodoWebhook } from '@/features/billing/server/service';
 import type { BillingConfig } from '@/features/billing/server/provider';
+import { processDodoWebhook } from '@/features/billing/server/service';
 
 const mocks = vi.hoisted(() => ({
   billingEvent: {
@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
     findUnique: vi.fn(),
     findFirst: vi.fn(),
     upsert: vi.fn(),
+    update: vi.fn(),
   },
   billingCustomer: {
     findFirst: vi.fn(),
@@ -20,6 +21,7 @@ const mocks = vi.hoisted(() => ({
   },
   billingInvoice: {
     findMany: vi.fn(),
+    findFirst: vi.fn(),
     upsert: vi.fn(),
   },
   workspace: {
@@ -90,11 +92,13 @@ beforeEach(() => {
   platformSubscription.findFirst.mockResolvedValue(null);
   billingCustomer.upsert.mockResolvedValue({});
   billingCustomer.findFirst.mockResolvedValue(null);
+  billingInvoice.findFirst.mockResolvedValue(null);
   billingInvoice.upsert.mockResolvedValue({});
+  platformSubscription.update.mockResolvedValue({});
 });
 
 describe('platform billing webhook reducer', () => {
-  test('activates a confirmed subscription from a verified event', async () => {
+  test('stores an authorised subscription as incomplete until payment succeeds', async () => {
     const result = await processDodoWebhook(
       {
         id: 'msg_1',
@@ -112,14 +116,15 @@ describe('platform billing webhook reducer', () => {
         create: expect.objectContaining({
           planId: 'pro',
           trafficTierIndex: 6,
-          lifecycleStatus: 'ACTIVE',
+          lifecycleStatus: 'INCOMPLETE',
+          paymentConfirmedAt: null,
           providerSubscriptionId: 'sub_1',
         }),
       }),
     );
     expect(workspace.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: { planId: 'pro', subscriptionStatus: 'ACTIVE' },
+        data: { planId: 'pro', subscriptionStatus: 'INCOMPLETE' },
       }),
     );
   });
@@ -186,6 +191,28 @@ describe('platform billing webhook reducer', () => {
     );
   });
 
+  test('a replayed unmatched event can be applied once its workspace is known', async () => {
+    workspace.findFirst.mockResolvedValueOnce(null).mockResolvedValue({ id: 'workspace-1' });
+    billingEvent.create
+      .mockResolvedValueOnce({})
+      .mockRejectedValueOnce(Object.assign(new Error('duplicate'), { code: 'P2002' }));
+    billingEvent.findUnique.mockResolvedValue({
+      processingStatus: 'unmatched',
+      receivedAt: new Date(Date.now() - 1000),
+    });
+
+    const event = {
+      id: 'msg_unmatched',
+      type: 'subscription.active',
+      timestamp: eventAt,
+      payload: subscriptionPayload({ metadata: { workspaceId: 'workspace-1' } }),
+    };
+
+    expect(await processDodoWebhook(event, config)).toBe('unmatched');
+    expect(await processDodoWebhook(event, config)).toBe('processed');
+    expect(platformSubscription.upsert).toHaveBeenCalledTimes(1);
+  });
+
   test('stores only provider-issued invoices', async () => {
     const result = await processDodoWebhook(
       {
@@ -221,6 +248,7 @@ describe('platform billing webhook reducer', () => {
         },
         create: expect.objectContaining({
           workspaceId: 'workspace-1',
+          providerSubscriptionId: 'sub_1',
           status: 'paid',
           amountCents: 1499,
         }),
@@ -244,5 +272,138 @@ describe('platform billing webhook reducer', () => {
 
     expect(result).toBe('unsupported');
     expect(platformSubscription.upsert).not.toHaveBeenCalled();
+  });
+
+  test('does not let valid-looking metadata override an unknown product ID', async () => {
+    const result = await processDodoWebhook(
+      {
+        id: 'msg_6',
+        type: 'subscription.active',
+        timestamp: eventAt,
+        payload: subscriptionPayload({
+          product_id: 'pdt_unknown',
+          metadata: { workspaceId: 'workspace-1', planId: 'pro', interval: 'monthly' },
+        }),
+      },
+      config,
+    );
+
+    expect(result).toBe('unsupported');
+    expect(platformSubscription.upsert).not.toHaveBeenCalled();
+  });
+
+  test('a successful payment confirms and unlocks an authorised subscription', async () => {
+    const paymentAt = new Date(eventAt.getTime() + 2 * 60_000);
+
+    await processDodoWebhook(
+      {
+        id: 'msg_auth',
+        type: 'subscription.active',
+        timestamp: eventAt,
+        payload: subscriptionPayload(),
+      },
+      config,
+    );
+
+    platformSubscription.findFirst.mockResolvedValue({
+      workspaceId: 'workspace-1',
+      workspace: { deletedAt: null },
+      currentPeriodStart: new Date('2026-11-05T00:00:00Z'),
+      currentPeriodEnd: new Date('2026-12-05T00:00:00Z'),
+      paymentConfirmedAt: null,
+      lifecycleStatus: 'INCOMPLETE',
+      lastEventAt: eventAt,
+      trialEnd: null,
+    });
+
+    const result = await processDodoWebhook(
+      {
+        id: 'msg_paid',
+        type: 'payment.succeeded',
+        timestamp: paymentAt,
+        payload: {
+          type: 'payment.succeeded',
+          data: {
+            payment_id: 'pay_1',
+            subscription_id: 'sub_1',
+            total_amount: 1499,
+            currency: 'USD',
+            created_at: paymentAt.toISOString(),
+            status: 'succeeded',
+            invoice_id: 'inv_1',
+            metadata: { workspaceId: 'workspace-1' },
+          },
+        },
+      },
+      config,
+    );
+
+    expect(result).toBe('processed');
+    expect(platformSubscription.update).toHaveBeenCalledWith({
+      where: { workspaceId: 'workspace-1' },
+      data: expect.objectContaining({
+        lifecycleStatus: 'ACTIVE',
+        paymentConfirmedAt: paymentAt,
+      }),
+    });
+    expect(workspace.update).toHaveBeenCalledWith({
+      where: { id: 'workspace-1' },
+      data: { subscriptionStatus: 'ACTIVE' },
+    });
+  });
+
+  test('a paid invoice that arrived first confirms a later subscription snapshot', async () => {
+    billingInvoice.findFirst.mockResolvedValueOnce({ paidAt: eventAt });
+
+    const result = await processDodoWebhook(
+      {
+        id: 'msg_out_of_order',
+        type: 'subscription.active',
+        timestamp: eventAt,
+        payload: subscriptionPayload(),
+      },
+      config,
+    );
+
+    expect(result).toBe('processed');
+    expect(billingInvoice.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          workspaceId: 'workspace-1',
+          providerSubscriptionId: 'sub_1',
+          status: 'paid',
+        }),
+      }),
+    );
+    expect(platformSubscription.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          lifecycleStatus: 'ACTIVE',
+          paymentConfirmedAt: eventAt,
+        }),
+      }),
+    );
+  });
+
+  test('a renewal confirms the subscription without a separate payment event', async () => {
+    const result = await processDodoWebhook(
+      {
+        id: 'msg_renewed',
+        type: 'subscription.renewed',
+        timestamp: eventAt,
+        payload: subscriptionPayload({ type: 'subscription.renewed' }),
+      },
+      config,
+    );
+
+    expect(result).toBe('processed');
+    expect(platformSubscription.upsert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        create: expect.objectContaining({
+          lifecycleStatus: 'ACTIVE',
+          paymentConfirmedAt: eventAt,
+        }),
+      }),
+    );
   });
 });

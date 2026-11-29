@@ -1,6 +1,6 @@
 # Production readiness program
 
-- **Status date:** 2026-11-25
+- **Status date:** 2026-11-29
 - **Production revision:** `12227158e5716de3a19a50104705210e15858c54`
 - **Verdict:** **NOT READY TO CHARGE CUSTOMERS.** The product is deployed and
   the core tracking path is proven end to end; gates R2–R7 below are open.
@@ -83,6 +83,10 @@ the phase.
 | Cancel at period end keeps access until the period ends       | BLOCKED | access true before the end date, paywall after                              |
 | Failed payment produces a dunning email and a paused state    | BLOCKED | provider event → email → entitlement state                                  |
 
+Local harness proof now covers the signed-webhook reducer (authorisation alone
+does not unlock; `payment.succeeded` does; replay is idempotent), but R4 stays
+BLOCKED until a real Dodo checkout and portal/cancellation journey are observed.
+
 ### PR-3 — Trust path (gate R5)
 
 | Task                                                            | Status     | Exit evidence                                                             |
@@ -134,35 +138,40 @@ Append only. One row per proof. Never overwrite a VERIFIED row; add a new one.
 `core` rows record that the product works; they support R1 but do not close a
 release gate on their own.
 
-| Date       | Gate | Evidence                                                                                                                                                                               | Result                                             |
-| ---------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
-| 2026-11-16 | R1   | `pnpm gate` on `8068012` (235 files, 1,156 tests, 78 pages)                                                                                                                            | PASS — `/tmp/opencode/gate-rate-limit.log`         |
-| 2026-11-16 | R1   | `/api/health/ready` returned `8068012`, `database:"up"`                                                                                                                                | VERIFIED                                           |
-| 2026-11-16 | R1   | 9 public routes returned 200/307 (health, `/`, pricing, docs, login, signup, app, robots, sitemap)                                                                                     | VERIFIED                                           |
-| 2026-11-16 | R1   | `/pricing` rendered "1 website" / "20 websites"                                                                                                                                        | VERIFIED — matches `src/lib/plans.ts`              |
-| 2026-11-16 | core | Firefox → production tracker → ClickHouse; stats API 1/1/1; test rows deleted                                                                                                          | VERIFIED — see `docs/PHASES.md` 2026-11-16         |
-| 2026-11-16 | R3   | Six ClickHouse global TTLs applied and present in `system.tables`                                                                                                                      | PARTIAL — tenant-scoped job not run                |
-| 2026-11-16 | R6   | No alerting configuration exists (no uptime check, no error tracker, no disk alert)                                                                                                    | FAIL — open                                        |
-| 2026-11-17 | R1   | `pnpm gate` on `91abed0` (236 files, 1,160 tests, 78 pages)                                                                                                                            | PASS — `/tmp/opencode/gate-deploy-script-file.log` |
-| 2026-11-17 | R1   | CI green on `main` `2e88ca5` (run 43932610094)                                                                                                                                         | VERIFIED                                           |
-| 2026-11-17 | R1   | Deploy run 43934092294 for `2e88ca5`; `/api/health/ready` returns that SHA; 8/8 smoke routes 200                                                                                       | VERIFIED                                           |
-| 2026-11-17 | R1   | Rollback run 43936817147 served `577c7a0`; forward run 43938446979 restored `2e88ca5`                                                                                                  | VERIFIED                                           |
-| 2026-11-17 | R5   | Billing 503 incident: Dodo 409 `PREVIOUS_PAYMENT_PENDING` was blind-caught as 503 with no log; shared error mapping + logging shipped (#79); live 409 verified via `previewChangePlan` | VERIFIED — see `docs/PHASES.md` 2026-11-17         |
-| 2026-11-17 | R5   | Deploy for `13f983f` (runs 44118022166, 44119574655); smoke passed; deployed bundle contains `change_plan.failed`                                                                      | VERIFIED                                           |
-| 2026-11-17 | R1   | Deploy-script stdin capture found (runs 43913859561, 43927454606) and fixed (#68, #69)                                                                                                 | VERIFIED — regression test in gate                 |
-| 2026-11-17 | core | `docker builder prune` reclaimed 31.11 GB; host disk 76% → 46%                                                                                                                         | VERIFIED                                           |
-| 2026-11-17 | R1   | Dependabot excludes `@biomejs/biome`; #61 closed (its only failure was the 2.6.7 Markdown format)                                                                                      | VERIFIED — policy in `.github/dependabot.yml`      |
-| 2026-11-17 | R2   | A/B probe on production: 11 cross-tenant attempts returned 401; B data intact                                                                                                          | VERIFIED                                           |
-| 2026-11-17 | R2   | Share expiry: active 200, expired 404, cross-tenant share id 401                                                                                                                       | VERIFIED                                           |
-| 2026-11-17 | R2   | API-key scope: key reads only its website; param ignored; revoked → 401                                                                                                                | VERIFIED                                           |
-| 2026-11-17 | R3   | Retention job on seeded rows: PG events/eventData/sessionData/replays/sessions 1 each deleted; fresh kept; CH 1 event + 1 replay deleted; 0 pending mutations                          | VERIFIED                                           |
-| 2026-11-17 | R3   | Website deletion: 8 PG tables + 5 CH tables = 0 for the deleted website                                                                                                                | VERIFIED                                           |
-| 2026-11-17 | R3   | Account deletion: tombstoned, login 401, analytics purged by the job                                                                                                                   | VERIFIED                                           |
-| 2026-11-17 | R3   | Off-host restore: no S3/B2 configured (L13 OPEN)                                                                                                                                       | BLOCKED — human                                    |
-| 2026-11-17 | R3   | Off-host restore drill: rclone copy to B2; pg_restore 0 errors; counts match source; drill cleaned up                                                                                  | VERIFIED                                           |
-| 2026-11-25 | R1   | Dependency groups #86/#87 reconciled on head `427c361`; local `pnpm gate` green (1,227 tests), CI green on PR and on merged `1222715`                                                  | VERIFIED — see `docs/PHASES.md`                    |
-| 2026-11-25 | R1   | Deploy run `45580914994` for `1222715` succeeded after ~35 min; post-deploy smoke passed; `/api/health/ready` returns that SHA with `database:"up"`                                    | VERIFIED — supersedes the 2026-11-24 build timeout |
-| 2026-11-25 | R1   | Open PR #84 (actions/dependency-review-action 5.0.1) still has failing CI                                                                                                              | BLOCKED — not merged, not claimed green            |
+| Date       | Gate | Evidence                                                                                                                                                                                          | Result                                             |
+| ---------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| 2026-11-16 | R1   | `pnpm gate` on `8068012` (235 files, 1,156 tests, 78 pages)                                                                                                                                       | PASS — `/tmp/opencode/gate-rate-limit.log`         |
+| 2026-11-16 | R1   | `/api/health/ready` returned `8068012`, `database:"up"`                                                                                                                                           | VERIFIED                                           |
+| 2026-11-16 | R1   | 9 public routes returned 200/307 (health, `/`, pricing, docs, login, signup, app, robots, sitemap)                                                                                                | VERIFIED                                           |
+| 2026-11-16 | R1   | `/pricing` rendered "1 website" / "20 websites"                                                                                                                                                   | VERIFIED — matches `src/lib/plans.ts`              |
+| 2026-11-16 | core | Firefox → production tracker → ClickHouse; stats API 1/1/1; test rows deleted                                                                                                                     | VERIFIED — see `docs/PHASES.md` 2026-11-16         |
+| 2026-11-16 | R3   | Six ClickHouse global TTLs applied and present in `system.tables`                                                                                                                                 | PARTIAL — tenant-scoped job not run                |
+| 2026-11-16 | R6   | No alerting configuration exists (no uptime check, no error tracker, no disk alert)                                                                                                               | FAIL — open                                        |
+| 2026-11-17 | R1   | `pnpm gate` on `91abed0` (236 files, 1,160 tests, 78 pages)                                                                                                                                       | PASS — `/tmp/opencode/gate-deploy-script-file.log` |
+| 2026-11-17 | R1   | CI green on `main` `2e88ca5` (run 43932610094)                                                                                                                                                    | VERIFIED                                           |
+| 2026-11-17 | R1   | Deploy run 43934092294 for `2e88ca5`; `/api/health/ready` returns that SHA; 8/8 smoke routes 200                                                                                                  | VERIFIED                                           |
+| 2026-11-17 | R1   | Rollback run 43936817147 served `577c7a0`; forward run 43938446979 restored `2e88ca5`                                                                                                             | VERIFIED                                           |
+| 2026-11-17 | R5   | Billing 503 incident: Dodo 409 `PREVIOUS_PAYMENT_PENDING` was blind-caught as 503 with no log; shared error mapping + logging shipped (#79); live 409 verified via `previewChangePlan`            | VERIFIED — see `docs/PHASES.md` 2026-11-17         |
+| 2026-11-17 | R5   | Deploy for `13f983f` (runs 44118022166, 44119574655); smoke passed; deployed bundle contains `change_plan.failed`                                                                                 | VERIFIED                                           |
+| 2026-11-17 | R1   | Deploy-script stdin capture found (runs 43913859561, 43927454606) and fixed (#68, #69)                                                                                                            | VERIFIED — regression test in gate                 |
+| 2026-11-17 | core | `docker builder prune` reclaimed 31.11 GB; host disk 76% → 46%                                                                                                                                    | VERIFIED                                           |
+| 2026-11-17 | R1   | Dependabot excludes `@biomejs/biome`; #61 closed (its only failure was the 2.6.7 Markdown format)                                                                                                 | VERIFIED — policy in `.github/dependabot.yml`      |
+| 2026-11-17 | R2   | A/B probe on production: 11 cross-tenant attempts returned 401; B data intact                                                                                                                     | VERIFIED                                           |
+| 2026-11-17 | R2   | Share expiry: active 200, expired 404, cross-tenant share id 401                                                                                                                                  | VERIFIED                                           |
+| 2026-11-17 | R2   | API-key scope: key reads only its website; param ignored; revoked → 401                                                                                                                           | VERIFIED                                           |
+| 2026-11-17 | R3   | Retention job on seeded rows: PG events/eventData/sessionData/replays/sessions 1 each deleted; fresh kept; CH 1 event + 1 replay deleted; 0 pending mutations                                     | VERIFIED                                           |
+| 2026-11-17 | R3   | Website deletion: 8 PG tables + 5 CH tables = 0 for the deleted website                                                                                                                           | VERIFIED                                           |
+| 2026-11-17 | R3   | Account deletion: tombstoned, login 401, analytics purged by the job                                                                                                                              | VERIFIED                                           |
+| 2026-11-17 | R3   | Off-host restore: no S3/B2 configured (L13 OPEN)                                                                                                                                                  | BLOCKED — human                                    |
+| 2026-11-17 | R3   | Off-host restore drill: rclone copy to B2; pg_restore 0 errors; counts match source; drill cleaned up                                                                                             | VERIFIED                                           |
+| 2026-11-25 | R1   | Dependency groups #86/#87 reconciled on head `427c361`; local `pnpm gate` green (1,227 tests), CI green on PR and on merged `1222715`                                                             | VERIFIED — see `docs/PHASES.md`                    |
+| 2026-11-25 | R1   | Deploy run `45580914994` for `1222715` succeeded after ~35 min; post-deploy smoke passed; `/api/health/ready` returns that SHA with `database:"up"`                                               | VERIFIED — supersedes the 2026-11-24 build timeout |
+| 2026-11-25 | R1   | Open PR #84 (actions/dependency-review-action 5.0.1) still has failing CI                                                                                                                         | BLOCKED — not merged, not claimed green            |
+| 2026-11-29 | core | Local harness: signed `subscription.active` leaves `requiresPayment:true`; signed `payment.succeeded` makes it `false`; replay returns `duplicate`; forged and wrong-context secrets are rejected | VERIFIED — `/tmp/opencode/qa-functional-final.log` |
+| 2026-11-29 | R4   | Real Dodo checkout still rejects this host with `IP_ADDRESS_NOT_ALLOWED`                                                                                                                          | BLOCKED — human allowlist/test key                 |
+| 2026-11-29 | core | Collector non-billable types no longer consume quota; duplicate `eventId` returns `duplicate` and inserts one row                                                                                 | VERIFIED — 19/19 collector tests + harness         |
+| 2026-11-29 | R7   | Local-only 200-event probe, concurrency 10: 200/200 status 200, p50 420 ms, p95 602 ms, p99 656 ms                                                                                                | UNVERIFIED — not a deployed load test              |
+| 2026-11-29 | R1   | `pnpm gate` on the QA-hardening branch                                                                                                                                                            | PASS — `/tmp/opencode/qa-gate-final.log`           |
 
 ## 4. Ownership and human actions
 
@@ -222,8 +231,9 @@ measurement is a guess; label it as one.
 
 ## 8. Status history
 
-| Date       | Change                                                                                      |
-| ---------- | ------------------------------------------------------------------------------------------- |
-| 2026-11-16 | Program created; supersedes four overlapping readiness documents.                           |
-| 2026-11-17 | R1 pipeline evidence recorded; deploy stdin bug found and fixed.                            |
-| 2026-11-25 | Green dependency PRs #86/#87 landed as `1222715` and deployed; production revision updated. |
+| Date       | Change                                                                                                                             |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Program created; supersedes four overlapping readiness documents.                                                                  |
+| 2026-11-17 | R1 pipeline evidence recorded; deploy stdin bug found and fixed.                                                                   |
+| 2026-11-25 | Green dependency PRs #86/#87 landed as `1222715` and deployed; production revision updated.                                        |
+| 2026-11-29 | QA hardening: billing payment confirmation, collector idempotency, signature compatibility; R4 still blocked by Dodo IP allowlist. |

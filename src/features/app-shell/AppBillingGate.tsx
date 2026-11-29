@@ -1,12 +1,12 @@
 'use client';
 
 import { Column, Loading } from '@talivia/react-zen';
-import { useSearchParams } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { type ReactNode, useEffect, useState } from 'react';
-import { useBillingAccessQuery } from '@/features/billing/hooks/useBillingAccessQuery';
+import { UsageBanner } from '@/features/app-shell/UsageBanner';
 import { BillingPaywall } from '@/features/billing/components/BillingPaywall';
 import { PaymentConfirmation } from '@/features/billing/components/PaymentConfirmation';
-import { UsageBanner } from '@/features/app-shell/UsageBanner';
+import { useBillingAccessQuery } from '@/features/billing/hooks/useBillingAccessQuery';
 import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
 
 const CHECKOUT_CANCELLED_NOTICE = 'Checkout was cancelled. Nothing was charged.';
@@ -23,6 +23,12 @@ const CHECKOUT_CANCELLED_NOTICE = 'Checkout was cancelled. Nothing was charged.'
 export function AppBillingGate({ children }: { children: ReactNode }) {
   const { workspaceId } = useActiveWorkspace();
   const searchParams = useSearchParams();
+  const pathname = usePathname();
+  // Settings/billing is the recovery screen: the paywall links to it and an
+  // owner must be able to inspect plan status, invoices, portal and webhook
+  // state while a checkout or webhook is still settling.
+  const billingSettings =
+    pathname === '/app/settings/billing' || pathname.startsWith('/app/settings/billing/');
   const initialCheckout = searchParams.get('checkout');
   const [awaitingConfirmation, setAwaitingConfirmation] = useState(initialCheckout === 'success');
   const [cancelledNotice] = useState(
@@ -49,7 +55,7 @@ export function AppBillingGate({ children }: { children: ReactNode }) {
     }
   }, [access.data, awaitingConfirmation, initialCheckout]);
 
-  if (!workspaceId) {
+  if (!workspaceId || billingSettings) {
     return (
       <>
         <UsageBanner />

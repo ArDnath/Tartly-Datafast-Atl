@@ -1,22 +1,23 @@
+import type { Prisma } from '@/generated/prisma/client';
 import {
+  type BillingConfig,
+  getBillingConfig,
+  resolveBillingProduct,
+} from '@/features/billing/server/provider';
+import {
+  type BillingInterval,
+  type BillingLifecycleStatus,
   billingSubscriptionHasAccess,
   getBillingEventPriority,
   isNewerBillingEvent,
   mapProviderSubscriptionStatus,
   parseProviderDate,
-  type BillingInterval,
-  type BillingLifecycleStatus,
 } from '@/lib/billing-lifecycle';
-import { isPlanId, getPlan, getPlanOrNull, type PlanId } from '@/lib/plans';
-import { isUniqueConstraintError } from '@/lib/prisma-error';
 import { sendPaymentFailedEmail } from '@/lib/email';
 import { logger } from '@/lib/logger';
+import { getPlan, getPlanOrNull, isPlanId, type PlanId } from '@/lib/plans';
 import prisma from '@/lib/prisma';
-import {
-  getBillingConfig,
-  resolveBillingProduct,
-  type BillingConfig,
-} from '@/features/billing/server/provider';
+import { isUniqueConstraintError } from '@/lib/prisma-error';
 
 /**
  * Platform billing state. Everything here is scoped by workspace and written
@@ -42,6 +43,8 @@ export interface DodoSubscriptionSnapshot {
   cancel_at_next_billing_date?: boolean | null;
   cancelled_at?: string | null;
   trial_period_days?: number | null;
+  /** Dodo's grace deadline while the subscription is past due. */
+  past_due_ends_at?: string | null;
   metadata?: Record<string, unknown> | null;
 }
 
@@ -194,10 +197,10 @@ async function claimEvent(event: VerifiedDodoEvent): Promise<'claimed' | 'duplic
       select: { processingStatus: true, receivedAt: true },
     });
 
-    if (
-      existing &&
-      ['processed', 'ignored', 'unmatched', 'unsupported'].includes(existing.processingStatus)
-    ) {
+    // `unmatched` is deliberately retryable: a webhook can arrive before the
+    // workspace binding exists. Dodo replay must be able to heal that state
+    // with the same webhook-id once the binding is present.
+    if (existing && ['processed', 'ignored', 'unsupported'].includes(existing.processingStatus)) {
       return 'duplicate';
     }
 
@@ -249,6 +252,8 @@ function buildSubscriptionData({
   eventAt,
   existingPlanId,
   existingTierIndex,
+  existingPaymentConfirmedAt,
+  paidInvoiceConfirmationAt,
 }: {
   config: BillingConfig | null;
   workspaceId: string;
@@ -257,9 +262,19 @@ function buildSubscriptionData({
   eventAt: Date;
   existingPlanId?: string | null;
   existingTierIndex?: number | null;
+  existingPaymentConfirmedAt?: Date | null;
+  paidInvoiceConfirmationAt?: Date | null;
 }) {
   const productId = getString(snapshot.product_id);
   const productPlan = getProductPlan(config, productId);
+
+  // A provider-issued product ID is authoritative. If it does not map to a
+  // configured price, metadata or an old local plan must not silently grant
+  // an entitlement the customer may not have bought.
+  if (productId && !productPlan) {
+    return null;
+  }
+
   const metadataPlan = isPlanId(snapshot.metadata?.planId)
     ? (snapshot.metadata?.planId as PlanId)
     : null;
@@ -285,11 +300,22 @@ function buildSubscriptionData({
     trialPeriodDays > 0 && createdAt
       ? new Date(createdAt.getTime() + trialPeriodDays * 24 * 60 * 60 * 1000)
       : null;
-  const lifecycleStatus = mapProviderSubscriptionStatus({
+  // `subscription.active` only means the mandate was authorised. The first
+  // charge is confirmed separately by `payment.succeeded`, and
+  // `subscription.renewed` always accompanies a successful charge.
+  const paymentConfirmedAt =
+    existingPaymentConfirmedAt ??
+    paidInvoiceConfirmationAt ??
+    (eventType === 'subscription.renewed' ? eventAt : null);
+  const providerLifecycleStatus = mapProviderSubscriptionStatus({
     providerStatus: snapshot.status,
     eventType,
     inTrial: Boolean(trialEnd && trialEnd.getTime() > eventAt.getTime()),
   });
+  const lifecycleStatus =
+    paymentConfirmedAt || !['ACTIVE', 'TRIALING'].includes(providerLifecycleStatus)
+      ? providerLifecycleStatus
+      : 'INCOMPLETE';
 
   return {
     workspaceId,
@@ -309,6 +335,8 @@ function buildSubscriptionData({
     cancelAtPeriodEnd: Boolean(snapshot.cancel_at_next_billing_date),
     canceledAt: parseProviderDate(snapshot.cancelled_at),
     endedAt: lifecycleStatus === 'CANCELLED' || lifecycleStatus === 'EXPIRED' ? eventAt : null,
+    paymentConfirmedAt,
+    pastDueEndsAt: parseProviderDate(snapshot.past_due_ends_at),
     trialEnd,
     lastEventType: eventType,
     lastEventAt: eventAt,
@@ -337,6 +365,7 @@ async function applySubscriptionSnapshot({
       lastEventPriority: true,
       planId: true,
       trafficTierIndex: true,
+      paymentConfirmedAt: true,
     },
   });
 
@@ -350,6 +379,21 @@ async function applySubscriptionSnapshot({
     return 'ignored';
   }
 
+  // A payment event may have been delivered before this subscription snapshot.
+  // Its paid invoice carries the same provider subscription ID, so it is valid
+  // confirmation for this snapshot without replaying the payment webhook.
+  const paidInvoice = await prisma.client.billingInvoice.findFirst({
+    where: {
+      workspaceId,
+      providerName: 'dodo',
+      providerSubscriptionId: snapshot.subscription_id,
+      status: 'paid',
+      paidAt: { not: null },
+    },
+    orderBy: { paidAt: 'desc' },
+    select: { paidAt: true },
+  });
+
   const data = buildSubscriptionData({
     config,
     workspaceId,
@@ -358,6 +402,8 @@ async function applySubscriptionSnapshot({
     eventAt,
     existingPlanId: existing?.planId,
     existingTierIndex: existing?.trafficTierIndex,
+    existingPaymentConfirmedAt: existing?.paymentConfirmedAt,
+    paidInvoiceConfirmationAt: paidInvoice?.paidAt,
   });
 
   if (!data) {
@@ -369,6 +415,8 @@ async function applySubscriptionSnapshot({
       lifecycleStatus: data.lifecycleStatus,
       cancelAtPeriodEnd: data.cancelAtPeriodEnd,
       currentPeriodEnd: data.currentPeriodEnd,
+      paymentConfirmedAt: data.paymentConfirmedAt,
+      pastDueEndsAt: data.pastDueEndsAt,
     },
     eventAt,
   );
@@ -425,10 +473,12 @@ async function applyPaymentSnapshot({
   workspaceId,
   snapshot,
   eventType,
+  eventAt,
 }: {
   workspaceId: string;
   snapshot: DodoPaymentSnapshot;
   eventType: string;
+  eventAt: Date;
 }): Promise<void> {
   const invoiceId = getString(snapshot.invoice_id) ?? getString(snapshot.payment_id);
 
@@ -443,40 +493,84 @@ async function applyPaymentSnapshot({
           providerName: 'dodo',
           providerSubscriptionId: snapshot.subscription_id,
         },
-        select: { currentPeriodStart: true, currentPeriodEnd: true },
+        select: {
+          currentPeriodStart: true,
+          currentPeriodEnd: true,
+          paymentConfirmedAt: true,
+          lifecycleStatus: true,
+          lastEventAt: true,
+          trialEnd: true,
+        },
       })
     : null;
 
   const issuedAt = parseProviderDate(snapshot.created_at) ?? new Date();
   const paid = eventType === 'payment.succeeded';
-
-  await prisma.client.billingInvoice.upsert({
-    where: {
-      providerName_providerInvoiceId: {
+  const operations: Array<Prisma.PrismaPromise<unknown>> = [
+    prisma.client.billingInvoice.upsert({
+      where: {
+        providerName_providerInvoiceId: {
+          providerName: 'dodo',
+          providerInvoiceId: invoiceId,
+        },
+      },
+      create: {
+        workspaceId,
         providerName: 'dodo',
         providerInvoiceId: invoiceId,
+        providerPaymentId: getString(snapshot.payment_id),
+        providerSubscriptionId: getString(snapshot.subscription_id),
+        status: paid ? 'paid' : (getString(snapshot.status) ?? 'open'),
+        currency: getString(snapshot.currency) ?? 'USD',
+        amountCents: Math.max(0, Math.round(getNumber(snapshot.total_amount) ?? 0)),
+        periodStart: subscription?.currentPeriodStart ?? null,
+        periodEnd: subscription?.currentPeriodEnd ?? null,
+        issuedAt,
+        paidAt: paid ? issuedAt : null,
+        hostedUrl: getString(snapshot.invoice_url),
       },
-    },
-    create: {
-      workspaceId,
-      providerName: 'dodo',
-      providerInvoiceId: invoiceId,
-      providerPaymentId: getString(snapshot.payment_id),
-      status: paid ? 'paid' : (getString(snapshot.status) ?? 'open'),
-      currency: getString(snapshot.currency) ?? 'USD',
-      amountCents: Math.max(0, Math.round(getNumber(snapshot.total_amount) ?? 0)),
-      periodStart: subscription?.currentPeriodStart ?? null,
-      periodEnd: subscription?.currentPeriodEnd ?? null,
-      issuedAt,
-      paidAt: paid ? issuedAt : null,
-      hostedUrl: getString(snapshot.invoice_url),
-    },
-    update: {
-      status: paid ? 'paid' : (getString(snapshot.status) ?? undefined),
-      paidAt: paid ? issuedAt : undefined,
-      ...(getString(snapshot.invoice_url) ? { hostedUrl: getString(snapshot.invoice_url) } : {}),
-    },
-  });
+      update: {
+        status: paid ? 'paid' : (getString(snapshot.status) ?? undefined),
+        paidAt: paid ? issuedAt : undefined,
+        ...(getString(snapshot.subscription_id)
+          ? { providerSubscriptionId: getString(snapshot.subscription_id) }
+          : {}),
+        ...(getString(snapshot.invoice_url) ? { hostedUrl: getString(snapshot.invoice_url) } : {}),
+      },
+    }),
+  ];
+
+  if (paid && subscription && !subscription.paymentConfirmedAt) {
+    // Only an unpaid, unconfirmed subscription can be unlocked by the first
+    // successful charge. A later terminal snapshot must not be reopened by a
+    // delayed payment delivery.
+    const unlock =
+      subscription.lifecycleStatus === 'INCOMPLETE' &&
+      (!subscription.lastEventAt || eventAt.getTime() >= subscription.lastEventAt.getTime());
+    const trialing = unlock && subscription.trialEnd && subscription.trialEnd > eventAt;
+    const status = trialing ? 'TRIALING' : 'ACTIVE';
+
+    operations.push(
+      prisma.client.platformSubscription.update({
+        where: { workspaceId },
+        data: {
+          paymentConfirmedAt: issuedAt,
+          ...(unlock ? { lifecycleStatus: status, providerStatus: 'active' } : {}),
+        },
+      }),
+    );
+
+    if (unlock) {
+      operations.push(
+        prisma.client.workspace.update({
+          where: { id: workspaceId },
+          data: { subscriptionStatus: status },
+        }),
+      );
+    }
+  }
+
+  await prisma.client.$transaction(operations);
 }
 
 /**
@@ -590,7 +684,12 @@ export async function processDodoWebhook(
         return 'unmatched';
       }
 
-      await applyPaymentSnapshot({ workspaceId, snapshot, eventType: event.type });
+      await applyPaymentSnapshot({
+        workspaceId,
+        snapshot,
+        eventType: event.type,
+        eventAt: event.timestamp,
+      });
 
       if (event.type === 'payment.failed') {
         await notifyPaymentFailure(workspaceId);
@@ -696,6 +795,8 @@ export async function getWorkspaceBillingState(
               lifecycleStatus: subscription.lifecycleStatus,
               cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
               currentPeriodEnd: subscription.currentPeriodEnd,
+              paymentConfirmedAt: subscription.paymentConfirmedAt,
+              pastDueEndsAt: subscription.pastDueEndsAt,
             },
             now,
           ),

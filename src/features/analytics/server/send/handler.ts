@@ -1,7 +1,6 @@
 import { isbot } from 'isbot';
 import { z } from 'zod';
 import { getFilteredAttributionQuery } from '@/features/analytics/lib/attribution-query';
-import { getClientEventId } from '@/features/analytics/lib/event-id';
 import {
   type CollectorCachePayload,
   createCollectorCacheToken,
@@ -13,6 +12,7 @@ import {
   parseCrossDomainLinker,
 } from '@/features/analytics/lib/cross-domain-linker';
 import { getClientInfo, hasBlockedIp } from '@/features/analytics/lib/detect';
+import { getClientEventId } from '@/features/analytics/lib/event-id';
 import { isTrackerOriginAllowed } from '@/features/analytics/lib/tracker-origin';
 import {
   getTrackingSessionId,
@@ -276,6 +276,11 @@ export async function POST(request: Request) {
     // session or visitor context. A deleted/suspended workspace must not leave
     // orphan sessions, and a limit rejection must not write partial data.
     // Legacy websites with no workspace keep the inherited behaviour.
+    // `identify`, `performance`, and `linker` payloads are free: they support
+    // attribution and session continuity but do not write a billable event
+    // row, so they must never consume allowance or trigger the paywall.
+    const billableCollection = type === COLLECTION_TYPE.event && isBillableEvent(eventType);
+
     if (websiteId && workspaceId) {
       const entitlements = await getWorkspaceEntitlements(workspaceId);
 
@@ -286,7 +291,7 @@ export async function POST(request: Request) {
         });
       }
 
-      if (isBillableEvent(eventType)) {
+      if (billableCollection) {
         if (!entitlements.active) {
           return json({
             ok: false,
@@ -602,28 +607,37 @@ export async function POST(request: Request) {
       const currentUrl = new URL(url, base);
       const urlPath = currentUrl.pathname === '/undefined' ? '' : currentUrl.pathname;
 
-      await saveEvent({
-        websiteId: sourceId,
-        visitorId,
-        sessionId,
-        urlPath,
-        pageTitle: safeDecodeURIComponent(title),
-        eventType: EVENT_TYPE.performance,
-        browser,
-        os,
-        device,
-        screen,
-        language,
-        country,
-        region,
-        city,
-        lcp,
-        inp,
-        cls,
-        fcp,
-        ttfb,
-        createdAt,
-      });
+      try {
+        await saveEvent({
+          eventId: idempotentEventId,
+          websiteId: sourceId,
+          visitorId,
+          sessionId,
+          urlPath,
+          pageTitle: safeDecodeURIComponent(title),
+          eventType: EVENT_TYPE.performance,
+          browser,
+          os,
+          device,
+          screen,
+          language,
+          country,
+          region,
+          city,
+          lcp,
+          inp,
+          cls,
+          fcp,
+          ttfb,
+          createdAt,
+        });
+      } catch (e) {
+        if (idempotentEventId && isUniqueConstraintError(e)) {
+          return json({ ok: true, duplicate: true });
+        }
+
+        throw e;
+      }
     }
 
     const token =

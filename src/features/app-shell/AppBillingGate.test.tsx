@@ -56,6 +56,18 @@ test('replaces the app content with the paywall while payment is required', () =
   ).toBeInTheDocument();
 });
 
+test('keeps billing settings reachable while payment is required', () => {
+  render(
+    <AppBillingGate>
+      <p>Billing settings</p>
+    </AppBillingGate>,
+    { route: '/app/settings/billing' },
+  );
+
+  expect(screen.getByText('Billing settings')).toBeInTheDocument();
+  expect(screen.queryByText(/Choose a plan to activate this workspace/i)).not.toBeInTheDocument();
+});
+
 test('shows the confirmation screen while a successful payment is waiting for the webhook', () => {
   render(
     <AppBillingGate>

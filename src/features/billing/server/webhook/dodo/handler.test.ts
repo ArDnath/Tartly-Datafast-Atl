@@ -11,10 +11,10 @@ const secret = `whsec_${Buffer.from('platform-webhook-test-secret-32b').toString
 const payload = JSON.stringify({ type: 'subscription.active', data: { subscription_id: 'sub_1' } });
 const timestamp = String(Math.floor(Date.now() / 1000));
 
-function signedRequest(signatureSecret = secret) {
+function signedRequest(signatureSecret = secret, body = payload) {
   return new Request('https://app.example.com/api/billing/webhook/dodo', {
     method: 'POST',
-    body: payload,
+    body,
     headers: {
       'Content-Type': 'application/json',
       'webhook-id': 'msg_1',
@@ -22,7 +22,7 @@ function signedRequest(signatureSecret = secret) {
       'webhook-signature': `v1,${computeWebhookSignature({
         id: 'msg_1',
         timestamp,
-        payload,
+        payload: body,
         secret: signatureSecret,
       })}`,
     },
@@ -67,6 +67,26 @@ test('processes a verified event exactly once per delivery', async () => {
   expect(processDodoWebhook).toHaveBeenCalledWith(
     expect.objectContaining({ id: 'msg_1', type: 'subscription.active' }),
     expect.objectContaining({ providerName: 'dodo' }),
+  );
+});
+
+test('orders lifecycle snapshots by the event occurrence time, not delivery time', async () => {
+  const occurredAt = '2026-11-05T12:00:00.000Z';
+  const body = JSON.stringify({
+    type: 'subscription.updated',
+    timestamp: occurredAt,
+    data: { subscription_id: 'sub_1' },
+  });
+
+  await POST(signedRequest(secret, body));
+
+  expect(processDodoWebhook).toHaveBeenCalledWith(
+    expect.objectContaining({
+      id: 'msg_1',
+      type: 'subscription.updated',
+      timestamp: new Date(occurredAt),
+    }),
+    expect.anything(),
   );
 });
 

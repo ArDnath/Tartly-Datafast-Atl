@@ -1,8 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { parseRequest } from '@/lib/request';
-import { requireWorkspaceAccess } from '@/lib/workspace-auth';
 import { findBillingProduct, getBillingConfig } from '@/features/billing/server/provider';
 import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
+import { parseRequest } from '@/lib/request';
+import { requireWorkspaceAccess } from '@/lib/workspace-auth';
 import { recordAuditEvent } from '@/queries/prisma';
 import { POST } from './handler';
 
@@ -72,6 +72,27 @@ test('requests the provider plan change and records it as pending, without grant
   expect(recordAuditEvent).toHaveBeenCalledWith(
     expect.objectContaining({ eventType: 'billing.subscription.plan_change_requested' }),
   );
+});
+
+test('uses the selected annual interval for an active subscriber', async () => {
+  vi.mocked(parseRequest).mockResolvedValue({
+    auth: { user: { id: 'user-1' } },
+    body: { workspaceId: 'workspace-1', planId: 'pro', interval: 'annual', tierIndex: 2 },
+  } as any);
+  vi.mocked(findBillingProduct).mockReturnValue({
+    planId: 'pro',
+    interval: 'annual',
+    productId: 'pdt_pro_annual_t2',
+    tierIndex: 2,
+  });
+
+  const response = await POST(
+    new Request('https://app.example.com/api/billing/change-plan', { method: 'POST' }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(findBillingProduct).toHaveBeenCalledWith(expect.anything(), 'pro', 'annual', 2);
+  expect(changePlan).toHaveBeenCalledWith('sub_1', 'pdt_pro_annual_t2');
 });
 
 test('regression: a provider 409 (previous payment still processing) is a 409, not a 503', async () => {

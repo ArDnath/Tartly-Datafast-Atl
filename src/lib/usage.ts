@@ -3,10 +3,10 @@ import { uuid } from '@/lib/crypto';
 import {
   getPlan,
   getPlanOrNull,
+  type Plan,
   resolvePlanForTrafficTier,
   SETUP_MEMBERS,
   SETUP_WEBSITES,
-  type Plan,
 } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { isUniqueConstraintError } from '@/lib/prisma-error';
@@ -460,6 +460,8 @@ export async function getWorkspaceUsage(
             lifecycleStatus: true,
             cancelAtPeriodEnd: true,
             currentPeriodEnd: true,
+            paymentConfirmedAt: true,
+            pastDueEndsAt: true,
           },
         },
       },
@@ -503,16 +505,19 @@ export async function getWorkspaceUsage(
   );
   const subscriptionStatus =
     workspace.platformSubscription?.lifecycleStatus ?? workspace.subscriptionStatus;
+  // Meter paid usage only from provider-confirmed platform billing rows.
   const active = workspace.platformSubscription
     ? billingSubscriptionHasAccess(
         {
           lifecycleStatus: workspace.platformSubscription.lifecycleStatus,
           cancelAtPeriodEnd: workspace.platformSubscription.cancelAtPeriodEnd,
           currentPeriodEnd: workspace.platformSubscription.currentPeriodEnd,
+          paymentConfirmedAt: workspace.platformSubscription.paymentConfirmedAt,
+          pastDueEndsAt: workspace.platformSubscription.pastDueEndsAt,
         },
         now,
       )
-    : workspace.subscriptionStatus === 'active' || workspace.subscriptionStatus === 'trialing';
+    : false;
 
   return {
     workspaceId: workspace.id,
