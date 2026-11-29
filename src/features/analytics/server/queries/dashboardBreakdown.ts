@@ -1,4 +1,11 @@
 import {
+  type DashboardBreakdownRevenueRow,
+  type DashboardBreakdownRow,
+  type DashboardBreakdownTrafficRow,
+  mergeDashboardBreakdownRows,
+} from '@/features/analytics/lib/dashboard-breakdown';
+import { REVENUE_PAYMENT_STATUSES } from '@/features/payments/lib/payment-status';
+import {
   DEFAULT_CURRENCY,
   EMAIL_DOMAINS,
   EVENT_COLUMNS,
@@ -9,13 +16,6 @@ import {
   SOCIAL_DOMAINS,
   VIDEO_DOMAINS,
 } from '@/lib/constants';
-import {
-  type DashboardBreakdownRevenueRow,
-  type DashboardBreakdownRow,
-  type DashboardBreakdownTrafficRow,
-  mergeDashboardBreakdownRows,
-} from '@/features/analytics/lib/dashboard-breakdown';
-import { REVENUE_PAYMENT_STATUSES } from '@/features/payments/lib/payment-status';
 import prisma from '@/lib/prisma';
 import type { QueryFilters } from '@/lib/types';
 import { getChannelMetrics, getPageviewMetrics, getSessionMetrics } from './sql';

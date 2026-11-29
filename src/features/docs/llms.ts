@@ -5,14 +5,33 @@
  * an agent never sees a price or limit that the product does not enforce.
  */
 import { BRAND } from '@/lib/brand';
-import { formatMonthlyPrice, PLANS } from '@/lib/plans';
+import { ADD_ONS, formatEvents, formatUsd, getPlan, PLAN_UPGRADES, PLANS } from '@/lib/plans';
 
 export function buildLlmsTxt(origin: string) {
   const plans = PLANS.map(
     plan =>
-      `- ${plan.name}: ${formatMonthlyPrice(plan)}/month, ${plan.websiteLimit} website${
+      `- ${plan.name}: ${formatUsd(plan.priceCents)} one-time, ${plan.websiteLimit} website${
         plan.websiteLimit === 1 ? '' : 's'
       }, ${plan.eventsPerMonth.toLocaleString('en-US')} events/month, ${plan.retentionDays}-day retention`,
+  ).join('\n');
+
+  const addOns = ADD_ONS.map(
+    addOn =>
+      `- ${addOn.name}: ${formatUsd(addOn.priceCents)}/month; adds ${[
+        addOn.eventsPerMonth > 0 ? `${formatEvents(addOn.eventsPerMonth)} events/month` : null,
+        addOn.replaySessionsPerMonth > 0
+          ? `${formatEvents(addOn.replaySessionsPerMonth)} replays/month`
+          : null,
+      ]
+        .filter(Boolean)
+        .join(' and ')}`,
+  ).join('\n');
+
+  const upgrades = PLAN_UPGRADES.map(
+    upgrade =>
+      `- ${getPlan(upgrade.fromPlanId).name} → ${getPlan(upgrade.toPlanId).name}: ${formatUsd(
+        upgrade.priceCents,
+      )} one-time`,
   ).join('\n');
 
   return `# ${BRAND.name}
@@ -26,8 +45,20 @@ advertising network, a data broker, or an AI product.
 
 ## Plans
 
-Two paid plans. There is no free tier and no free trial.
+Three one-time lifetime plans. There is no free tier and no free trial. There
+is no monthly or annual plan fee; event and replay allowances reset monthly.
 ${plans}
+
+## Add-ons (PROPOSED / UNVERIFIED)
+
+Monthly capacity add-ons require a confirmed lifetime plan. Prices are proposed
+until measured infrastructure cost is recorded; live sale is blocked.
+${addOns}
+
+## Tier upgrades
+
+Forward-only, one-time difference products. No downgrades or prorated changes.
+${upgrades}
 
 ## Install
 
@@ -72,6 +103,8 @@ diagnose_installation. See ${origin}/docs for setup.
 - Never invent revenue, traffic, customers, invoices, or testimonials.
 - Never mark a tracker as installed without a stored event.
 - Never ask for a payment provider secret in plain text; use the product UI.
+- Platform billing (our lifetime plans and add-ons) and customer analytics
+  integrations (Stripe, Dodo, Lemon Squeezy, Polar, Yolfi) are separate contexts.
 - Do not use a platform billing credential to read customer analytics.
 
 ## Contact

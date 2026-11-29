@@ -1,8 +1,8 @@
 'use client';
 import { Column } from '@talivia/react-zen';
+import { Panel } from '@/components/common/Panel';
 import { WebsiteChart } from '@/features/analytics/workbench/WebsiteChart';
 import { WebsiteMetricsBar } from '@/features/analytics/workbench/WebsiteMetricsBar';
-import { Panel } from '@/components/common/Panel';
 import { CompareTables } from './CompareTables';
 
 export function ComparePage({ websiteId }: { websiteId: string }) {

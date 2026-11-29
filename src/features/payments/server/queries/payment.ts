@@ -865,6 +865,8 @@ async function resolvePaymentAttributionContext(input: ResolvePaymentAttribution
   };
 }
 
+const LAST_TOUCH_CLOCK_SKEW_MS = 2_000;
+
 async function writePaymentAttributions(
   tx: any,
   input: WritePaymentAttributionInput,
@@ -924,7 +926,12 @@ async function writePaymentAttributions(
             in: [EVENT_TYPE.pageView, EVENT_TYPE.customEvent],
           },
           createdAt: {
-            lte: input.occurredAt,
+            // Providers timestamp payments in whole seconds (Stripe
+            // `event.created`, for example), while tracker events carry
+            // milliseconds. Without this small tolerance a conversion event
+            // recorded in the same second as the payment is excluded and the
+            // last-touch snapshot silently loses the converting page.
+            lte: new Date(input.occurredAt.getTime() + LAST_TOUCH_CLOCK_SKEW_MS),
           },
         },
         orderBy: {

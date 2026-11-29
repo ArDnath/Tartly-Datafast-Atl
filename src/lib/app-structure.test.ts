@@ -473,7 +473,6 @@ describe('application source layout', () => {
       'billing/lib/standard-webhook.ts',
       'billing/server/billing/handler.ts',
       'billing/server/cancel/handler.ts',
-      'billing/server/change-plan/handler.ts',
       'billing/server/checkout/handler.ts',
       'billing/server/portal/handler.ts',
       'billing/server/provider.ts',
@@ -513,6 +512,17 @@ describe('application source layout', () => {
     for (const path of expected) {
       expect(existsSync(join(FEATURES_ROOT, path)), `missing src/features/${path}`).toBe(true);
     }
+
+    // Lifetime tiers are one-time difference purchases, not monthly plan
+    // changes, so the old change-plan surface must stay removed.
+    expect(
+      existsSync(join(FEATURES_ROOT, 'billing/server/change-plan/handler.ts')),
+      'monthly change-plan handler should not exist',
+    ).toBe(false);
+    expect(
+      existsSync(join(APP_ROOT, 'api/billing/change-plan/route.ts')),
+      'monthly change-plan route should not exist',
+    ).toBe(false);
 
     for (const stale of [
       'src/lib/dashboard-breakdown.ts',

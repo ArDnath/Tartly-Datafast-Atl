@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import { createAuthResponse } from '@/lib/auth-user';
 import { consumeRateLimit } from '@/lib/rate-limit';
+import { resolvePostSignInPath } from '../../post-signin';
 import { findOrCreateGoogleUser, GoogleAccountError } from '../account';
 import { createGoogleOAuthStateToken, GOOGLE_OAUTH_STATE_COOKIE } from '../config';
-import { resolvePostSignInPath } from '../../post-signin';
 import { exchangeGoogleCode, GoogleOAuthError } from '../service';
 import { GET } from './handler';
 

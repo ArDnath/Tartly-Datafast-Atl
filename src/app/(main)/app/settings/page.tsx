@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 import { SettingsHomePage } from '@/features/settings/SettingsHomePage';
+import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 
 export default function () {
   return (
-    <SettingsPageLayout activeKey="overview" subtitle="Workspace, sites, integrations, and account">
+    <SettingsPageLayout activeKey="overview">
       <SettingsHomePage />
     </SettingsPageLayout>
   );

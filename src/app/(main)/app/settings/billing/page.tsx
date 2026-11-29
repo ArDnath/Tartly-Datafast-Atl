@@ -1,10 +1,10 @@
 import type { Metadata } from 'next';
-import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 import { UsageSettingsPage } from '@/features/billing/UsageSettingsPage';
+import { SettingsPageLayout } from '@/features/settings/SettingsPageLayout';
 
 export default function () {
   return (
-    <SettingsPageLayout activeKey="billing" subtitle="Plan, allowances, and this month's usage">
+    <SettingsPageLayout activeKey="billing">
       <UsageSettingsPage />
     </SettingsPageLayout>
   );

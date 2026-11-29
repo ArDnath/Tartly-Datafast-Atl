@@ -1,12 +1,12 @@
 'use client';
-import { Column, Loading } from '@talivia/react-zen';
+import { Column, Loading, Row } from '@talivia/react-zen';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect } from 'react';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
-import { APP_SECRET_CONFIGURATION_ERROR_CODE } from '@/lib/app-config';
 import { sanitizeAuthReturnUrl } from '@/features/auth/lib/auth-return-url';
 import { resolveClientPostSignInPath } from '@/features/auth/lib/post-signin-destination';
+import { APP_SECRET_CONFIGURATION_ERROR_CODE } from '@/lib/app-config';
 import type { ApiError } from '@/lib/types';
 import { LoginForm } from './LoginForm';
 
@@ -35,19 +35,23 @@ export function LoginPage() {
   }
 
   return (
-    <Column
-      className="talivia-auth-shell talivia-auth-centered"
-      alignItems="center"
-      justifyContent="center"
-      height="100vh"
-      backgroundColor="surface-raised"
-    >
+    <Row className="talivia-auth-shell talivia-auth-split" height="100vh">
       <ThemeToggle floating />
-      <LoginForm
-        returnUrl={returnUrl}
-        initialError={configurationError}
-        errorCode={searchParams.get('error')}
-      />
-    </Column>
+      <div className="talivia-auth-visual" aria-hidden="true">
+        <img
+          className="talivia-auth-visual-image"
+          src="/images/retro-halftone-mountain-sunset.png"
+          alt=""
+          decoding="async"
+        />
+      </div>
+      <Column className="talivia-auth-split-panel" alignItems="center" justifyContent="center">
+        <LoginForm
+          returnUrl={returnUrl}
+          initialError={configurationError}
+          errorCode={searchParams.get('error')}
+        />
+      </Column>
+    </Row>
   );
 }

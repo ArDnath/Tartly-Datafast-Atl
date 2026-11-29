@@ -1,6 +1,6 @@
 import { expect, test } from 'vitest';
-import { render, screen } from '@/test/render';
 import { isSupportedAppPath } from '@/lib/app-route';
+import { render, screen } from '@/test/render';
 import { getWebsiteNavSections, WebsiteSectionNav } from './WebsiteSectionNav';
 
 const WEBSITE_ID = '68c54a74-2d16-4e8b-b4a0-6d40c9f7eaa1';

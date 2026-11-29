@@ -1,6 +1,11 @@
-import { Column, Label, Text } from '@talivia/react-zen';
 import { useMessages } from '@/components/hooks';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
+import {
+  SettingsHeader,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+} from '@/components/common/SettingsUI';
 import { ROLES } from '@/lib/constants';
 import { LocalUsersSettings } from './LocalUsersSettings';
 import { PasswordChangeForm } from './PasswordChangeForm';
@@ -30,24 +35,27 @@ export function ProfileSettings() {
   };
 
   return (
-    <Column gap="6">
-      <Column>
-        <Label>{t(labels.username)}</Label>
-        {username}
-      </Column>
-      <Column>
-        <Label>{t(labels.role)}</Label>
-        {renderRole(role)}
-      </Column>
-      <Column>
-        <Label>Sign-in method</Label>
-        <Text color="muted">Username and password.</Text>
-      </Column>
-      <Column>
-        <Label>Change password</Label>
+    <SettingsPage>
+      <SettingsHeader
+        eyebrow="Account"
+        title={t(labels.profile)}
+        description="Your sign-in identity and password. Workspace access is managed separately."
+      />
+
+      <SettingsSection title="Profile">
+        <SettingsRow label={t(labels.username)} value={username} />
+        <SettingsRow label={t(labels.role)} value={renderRole(role)} />
+        <SettingsRow label="Sign-in method" value="Username and password" />
+      </SettingsSection>
+
+      <SettingsSection
+        title="Change password"
+        description="Changing the password revokes every active session, including this one."
+      >
         <PasswordChangeForm />
-      </Column>
-      {user.isAdmin && <LocalUsersSettings />}
-    </Column>
+      </SettingsSection>
+
+      {user.isAdmin ? <LocalUsersSettings /> : null}
+    </SettingsPage>
   );
 }

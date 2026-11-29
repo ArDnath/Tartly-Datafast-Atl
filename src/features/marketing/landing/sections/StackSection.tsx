@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { Reveal } from '../motion/Reveal';
+import { ScrollFloat } from '../motion/ScrollFloat';
 
 interface StackTile {
   name: string;
@@ -151,18 +152,22 @@ export function StackSection() {
             <Reveal>
               <p className="lp-eyebrow">Integrations</p>
             </Reveal>
-            <Reveal delay={80}>
-              <h2 id="stack-title" className="lp-display mt-3 text-3xl sm:text-4xl md:text-5xl">
-                WORKS WITH YOUR STACK
-              </h2>
-            </Reveal>
+            <ScrollFloat
+              as="h2"
+              id="stack-title"
+              containerClassName="lp-display mt-3 text-3xl sm:text-4xl md:text-5xl"
+            >
+              WORKS WITH YOUR STACK
+            </ScrollFloat>
           </div>
-          <Reveal delay={140}>
-            <p className="max-w-md text-sm/6 text-lp-fg-muted md:text-right">
-              Paste it into your <code className="font-mono text-xs">&lt;head&gt;</code>. Works with
-              every platform that lets you add custom code, and every framework that renders HTML.
-            </p>
-          </Reveal>
+          <ScrollFloat
+            as="p"
+            splitBy="words"
+            containerClassName="max-w-md text-sm/6 text-lp-fg-muted md:text-right"
+          >
+            Paste it into your <code className="font-mono text-xs">&lt;head&gt;</code>. Works with
+            every platform that lets you add custom code, and every framework that renders HTML.
+          </ScrollFloat>
         </div>
 
         <Reveal delay={160} distance={22}>

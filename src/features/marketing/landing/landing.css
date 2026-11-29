@@ -62,6 +62,9 @@
   /* On-screen movement: the existing segmented-control / price-tick curve. */
   --lp-move: cubic-bezier(0.2, 0, 0, 1);
 
+  /* Hand-drawn strokes: near-linear, with a short settle at the tip. */
+  --lp-draw: cubic-bezier(0.33, 0.06, 0.22, 1);
+
   /* Inter is the only typeface on the landing page, including mono utilities. */
   --font-mono: var(--font-sans);
 
@@ -254,29 +257,24 @@
   pointer-events: none;
 }
 
+/*
+ * The report-tour cards sit inside an overflow-clipped marquee, so any
+ * translate on hover shaves the top/left border. The highlight stays inside
+ * the card's own box: colour and an inset ring, never movement.
+ */
 .landing-root .lp-card-lift {
   transition:
-    translate 180ms var(--lp-ease),
-    border-color 180ms var(--lp-ease),
-    box-shadow 180ms var(--lp-ease),
-    background-color 180ms var(--lp-ease);
+    border-color 160ms var(--lp-ease),
+    background-color 160ms var(--lp-ease),
+    box-shadow 160ms var(--lp-ease);
 }
 
 @media (hover: hover) {
   .landing-root .lp-card-lift:hover {
-    translate: -2px -2px;
     border-color: #ff4f00;
-    box-shadow: 4px 4px 0 0 rgba(255, 79, 0, 0.18);
+    background-color: #fffaf0;
+    box-shadow: inset 0 0 0 1px rgba(255, 79, 0, 0.55);
   }
-}
-
-/*
- * Pressed state: the lift retracts back toward the surface, mirroring the
- * hard-offset button's press language. Works on coarse pointers, where there
- * is no hover to read.
- */
-.landing-root .lp-card-lift:active {
-  translate: 2px 2px;
 }
 
 /* Pointing hand under the closing CTA: lift it off the card without a frame. */
@@ -456,7 +454,7 @@
   color: #ff4f00;
   overflow: visible;
   pointer-events: none;
-  animation: lp-mark-swirl-wipe 1500ms var(--lp-ease) both;
+  animation: lp-mark-swirl-wipe 2200ms var(--lp-draw) both;
 }
 
 /*
@@ -643,13 +641,6 @@
 }
 
 @media (max-width: 639px) {
-  .landing-root .lp-hero-pill {
-    flex-direction: column;
-    align-items: stretch;
-    border-radius: 1.5rem;
-    padding: 0.5rem;
-  }
-
   .landing-root .lp-hero-input-icon {
     top: 50%;
     translate: 0 -50%;
@@ -791,12 +782,12 @@
  */
 .landing-root .lp-demo-note {
   color: #ff4f00;
-  animation: lp-note-in 520ms var(--lp-ease) 1240ms both;
+  animation: lp-note-in 520ms var(--lp-ease) 1180ms both;
 }
 
 .landing-root .lp-demo-note-text {
   fill: #171717;
-  animation: lp-note-text-in 560ms var(--lp-ease) 1300ms both;
+  animation: lp-note-text-in 620ms var(--lp-ease) 1180ms both;
 }
 
 /* pathLength="1" normalises both strokes, so nothing measures paths in JS. */
@@ -807,11 +798,11 @@
 }
 
 .landing-root .lp-demo-note-line {
-  animation: lp-note-draw 900ms var(--lp-ease) 1450ms both;
+  animation: lp-stroke-draw 1750ms var(--lp-draw) 1350ms both;
 }
 
 .landing-root .lp-demo-note-head {
-  animation: lp-note-draw 240ms var(--lp-ease) 2320ms both;
+  animation: lp-stroke-draw 380ms var(--lp-draw) 3020ms both;
 }
 
 @keyframes lp-note-in {
@@ -834,7 +825,7 @@
   }
 }
 
-@keyframes lp-note-draw {
+@keyframes lp-stroke-draw {
   from {
     stroke-dashoffset: 1;
   }
@@ -928,22 +919,25 @@
 }
 
 @media (max-width: 430px) {
-  .landing-root .lp-hero-pill {
-    flex-wrap: wrap;
-    border-radius: 22px;
-  }
-
   .landing-root .lp-hero-pill-input.lp-hero-input {
-    flex-basis: 100%;
     padding-left: 34px;
   }
 
+  /*
+   * The CTA stays on the field's row on phones. The stock button's 9.5rem
+   * minimum and 28px side padding would squeeze the field to nothing at 320px,
+   * so it shrinks to its label here.
+   */
   .landing-root .lp-hero-pill .lp-hero-3d {
-    width: 100%;
+    min-width: 0;
+  }
+
+  .landing-root .lp-hero-pill .lp-hero-3d [data-part="face"] {
+    padding-inline: 14px;
+    font-size: 13px;
   }
 
   .landing-root .lp-hero-pill .lp-hero-input-icon {
-    top: 29px;
     left: 14px;
   }
 }
@@ -1005,13 +999,6 @@
 /* ------------------------------------------------------------------------- */
 /* Stack manifest                                                             */
 /* ------------------------------------------------------------------------- */
-
-.landing-root .stack-socket-pip {
-  width: 6px;
-  height: 6px;
-  border-radius: 1px;
-  background: #ff4f00;
-}
 
 .landing-root .stack-tile {
   border-color: #ddd5cc;

@@ -38,7 +38,8 @@ import {
   subWeeks,
   subYears,
 } from 'date-fns';
-import { getTimezoneOffset, utcToZonedTime } from 'date-fns-tz';
+import getTimezoneOffset from 'date-fns-tz/getTimezoneOffset';
+import utcToZonedTime from 'date-fns-tz/utcToZonedTime';
 import { getDateLocale } from '@/lib/lang';
 import type { DateRange } from '@/lib/types';
 

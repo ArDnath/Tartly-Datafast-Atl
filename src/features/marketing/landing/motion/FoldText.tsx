@@ -19,7 +19,7 @@ const useIsomorphicLayoutEffect = typeof window === 'undefined' ? useEffect : us
 type Hinge = 'top' | 'bottom' | 'left' | 'right';
 type FoldStyle = 'paper' | 'blinds' | 'flip';
 type SplitBy = 'char' | 'word' | 'line';
-type Trigger = 'mount' | 'hover' | 'scroll' | 'loop';
+type Trigger = 'mount' | 'hover' | 'scroll' | 'loop' | 'none';
 type StaggerFrom = 'start' | 'center' | 'end' | 'edges' | 'random';
 type Axis = 'rotateX' | 'rotateY';
 type Point = { x: number; y: number };
@@ -48,6 +48,9 @@ export type FoldTextProps = {
   loopDelay?: number;
   hoverRefold?: boolean;
   refoldRadius?: number;
+  /** Minimum share of `refoldAngle` every piece keeps while the pointer is
+   *  inside the heading. 0 restores the old cursor-local behaviour. */
+  refoldFloor?: number;
   refoldAngle?: number;
   fontSize?: string | number;
   fontWeight?: string | number;
@@ -93,6 +96,7 @@ export default function FoldText({
   loopDelay = 1.4,
   hoverRefold = false,
   refoldRadius = 140,
+  refoldFloor = 0,
   refoldAngle = 45,
   fontSize = 'inherit',
   fontWeight = 'inherit',
@@ -109,8 +113,9 @@ export default function FoldText({
   const safeStagger = Math.max(0, stagger);
   const safeDelay = Math.max(0, loopDelay);
   const safeRadius = Math.max(1, refoldRadius);
+  const safeFloor = clamp(refoldFloor, 0, 1);
   const safeRefold = clamp(refoldAngle, 0, 180);
-  const startsFolded = trigger !== 'hover';
+  const startsFolded = trigger !== 'hover' && trigger !== 'none';
 
   const segments = useMemo<ReactNode[]>(() => {
     const renderPiece = (content: string, key: string, isLine = false): ReactNode => (
@@ -281,8 +286,11 @@ export default function FoldText({
         once: true,
         onEnter: handleEnter,
       });
-    } else {
+    } else if (trigger === 'mount' || trigger === 'loop') {
       play(trigger === 'loop');
+    } else {
+      // Static: paint the finished state once, with no entrance timeline.
+      render();
     }
 
     let pointer: Point | null = null;
@@ -336,16 +344,14 @@ export default function FoldText({
 
     const aim = () => {
       const box = cachedBox ?? refreshBox();
-      const near = Boolean(
-        pointer &&
-          pointer.x > box.left - safeRadius &&
-          pointer.x < box.right + safeRadius &&
-          pointer.y > box.top - safeRadius &&
-          pointer.y < box.bottom + safeRadius,
-      );
+      // Soft ring: 1 inside the text box, fading to 0 at `safeRadius` outside
+      // it, so the tilt never snaps on at the heading's edge.
+      const edgeX = pointer ? Math.max(box.left - pointer.x, 0, pointer.x - box.right) : safeRadius;
+      const edgeY = pointer ? Math.max(box.top - pointer.y, 0, pointer.y - box.bottom) : safeRadius;
+      const gate = clamp(1 - Math.hypot(edgeX, edgeY) / safeRadius, 0, 1);
+
       if (
-        near &&
-        pointer &&
+        gate > 0 &&
         (!centers ||
           !measured ||
           Math.abs(box.width - measured.width) + Math.abs(box.height - measured.height) > 1)
@@ -354,25 +360,21 @@ export default function FoldText({
       }
 
       let changed = false;
-      if (near && pointer && centers) {
-        pieces.forEach((piece, index) => {
-          const center = centers?.[index];
-          let value = 0;
-          if (center) {
-            const distance =
-              Math.hypot(box.left + center.x - pointer.x, box.top + center.y - pointer.y) /
-              safeRadius;
-            if (distance < 1) value = 1 - distance * distance * (3 - 2 * distance);
-          }
-          if (value !== piece.aim) changed = true;
-          piece.aim = value;
-        });
-      } else {
-        pieces.forEach(piece => {
-          if (piece.aim !== 0) changed = true;
-          piece.aim = 0;
-        });
-      }
+      pieces.forEach((piece, index) => {
+        const center = centers?.[index];
+        let falloff = 0;
+        if (pointer && center && gate > 0) {
+          const distance =
+            Math.hypot(box.left + center.x - pointer.x, box.top + center.y - pointer.y) /
+            safeRadius;
+          if (distance < 1) falloff = 1 - distance * distance * (3 - 2 * distance);
+        }
+        // The floor keeps the far end of the heading in the tilt instead of
+        // letting only the characters under the cursor move.
+        const value = gate * (safeFloor + (1 - safeFloor) * falloff);
+        if (value !== piece.aim) changed = true;
+        piece.aim = value;
+      });
 
       if (changed && !relaxing) {
         relaxing = true;
@@ -428,6 +430,7 @@ export default function FoldText({
     safeDelay,
     hoverRefold,
     safeRadius,
+    safeFloor,
     safeRefold,
     startsFolded,
   ]);

@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { getLocation } from './detect';
 import { getIpAddress } from '@/lib/ip';
+import { getLocation } from './detect';
 
 const IP = '127.0.0.1';
 

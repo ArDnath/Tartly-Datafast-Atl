@@ -1,6 +1,6 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { parseRequest } from '@/lib/request';
 import { getActivationFunnel } from '@/features/account/server/queries/activation';
+import { parseRequest } from '@/lib/request';
 import { GET } from './handler';
 
 vi.mock('@/lib/request', () => ({

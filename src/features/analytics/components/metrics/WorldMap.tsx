@@ -4,9 +4,9 @@ import { useMemo, useState } from 'react';
 import { ComposableMap, Geographies, Geography, ZoomableGroup } from 'react-simple-maps';
 import { useCountryNames, useLocale, useMessages } from '@/components/hooks/index';
 import { useWebsiteMetricsQuery } from '@/features/analytics/hooks/useWebsiteMetricsQuery';
+import { percentFilter } from '@/features/analytics/lib/filters';
 import { VISUALIZATION_COLORS } from '@/lib/colors';
 import { ISO_COUNTRIES, MAP_FILE } from '@/lib/constants';
-import { percentFilter } from '@/features/analytics/lib/filters';
 import { formatLongNumber } from '@/lib/format';
 
 export interface WorldMapProps extends ColumnProps {

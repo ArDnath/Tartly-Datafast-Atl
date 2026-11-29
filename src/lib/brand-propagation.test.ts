@@ -54,7 +54,7 @@ describe('brand configuration propagation', () => {
       'features/docs/content.ts',
       'features/docs/DocsPage.tsx',
       'features/marketing/landing/LandingPage.tsx',
-      'features/marketing/PricingPage.tsx',
+      'features/marketing/landing/PricingPage.tsx',
       'features/onboarding/OnboardingFlow.tsx',
       'lib/email.ts',
     ];

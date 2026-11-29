@@ -1,6 +1,7 @@
 import { createTaliviaBackup } from '@/features/websites/server/imports';
 import { BRAND } from '@/lib/brand';
 import { canUseWebsiteFeature } from '@/lib/feature-access';
+import { describePlansWithFeature } from '@/lib/plans';
 import { getQueryFilters, parseRequest } from '@/lib/request';
 import { badRequest, forbidden, unauthorized } from '@/lib/response';
 import { withDateRange } from '@/lib/schema';
@@ -27,7 +28,7 @@ export async function GET(
     return forbidden({
       code: 'plan_feature_required',
       feature: 'full_backup',
-      message: 'Full website backups are included in the Pro plan.',
+      message: `Full website backups are included in the ${describePlansWithFeature('full_backup')} plan.`,
     });
   }
 

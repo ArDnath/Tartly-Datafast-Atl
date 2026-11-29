@@ -49,53 +49,55 @@ export function LoginForm({ returnUrl, initialError, errorCode }: LoginFormProps
 
   return (
     <Column className="talivia-auth-form talivia-auth-panel" alignItems="center" gap="6">
-      <BrandWordmark size={48} className="talivia-auth-lockup" />
+      <div className="talivia-auth-card">
+        <BrandWordmark size={48} className="talivia-auth-lockup" />
 
-      <div className="talivia-auth-intro">
-        <h1 className="talivia-auth-title">Sign in to your revenue dashboard</h1>
-        <p className="talivia-auth-subtext">
-          See which channels make money. Sign in with Google or create your {BRAND.name} workspace.
-          No password needed.
+        <div className="talivia-auth-intro">
+          <h1 className="talivia-auth-title">Sign in to your revenue dashboard</h1>
+          <p className="talivia-auth-subtext">
+            See which channels make money. Sign in with Google or create your {BRAND.name}{' '}
+            workspace. No password needed.
+          </p>
+        </div>
+
+        {message ? (
+          <p className="talivia-auth-error" role="alert">
+            {message}
+          </p>
+        ) : null}
+
+        <a
+          className="talivia-auth-google-button"
+          data-brand={BRAND.name}
+          data-test="button-google"
+          href={`/api/auth/google?returnUrl=${encodeURIComponent(safeReturnUrl)}`}
+        >
+          <GoogleGlyph />
+          <span>Continue with Google</span>
+        </a>
+
+        <p className="talivia-auth-fineprint">
+          By continuing you agree to our{' '}
+          <Link href="/legal/terms" className="talivia-auth-inline-link">
+            Terms
+          </Link>{' '}
+          and{' '}
+          <Link href="/legal/privacy" className="talivia-auth-inline-link">
+            Privacy Policy
+          </Link>
+          .
         </p>
+
+        {errorCode === 'email-link-required' && (
+          <Link className="talivia-auth-back" href="/forgot-password">
+            Reset your password
+          </Link>
+        )}
+
+        <Link className="talivia-auth-back" href="/">
+          Back to {BRAND.name}
+        </Link>
       </div>
-
-      {message ? (
-        <p className="talivia-auth-error" role="alert">
-          {message}
-        </p>
-      ) : null}
-
-      <a
-        className="talivia-auth-google-button"
-        data-brand={BRAND.name}
-        data-test="button-google"
-        href={`/api/auth/google?returnUrl=${encodeURIComponent(safeReturnUrl)}`}
-      >
-        <GoogleGlyph />
-        <span>Continue with Google</span>
-      </a>
-
-      <p className="talivia-auth-fineprint">
-        By continuing you agree to our{' '}
-        <Link href="/legal/terms" className="talivia-auth-inline-link">
-          Terms
-        </Link>{' '}
-        and{' '}
-        <Link href="/legal/privacy" className="talivia-auth-inline-link">
-          Privacy Policy
-        </Link>
-        .
-      </p>
-
-      {errorCode === 'email-link-required' && (
-        <Link className="talivia-auth-back" href="/forgot-password">
-          Reset your password
-        </Link>
-      )}
-
-      <Link className="talivia-auth-back" href="/">
-        Back to {BRAND.name}
-      </Link>
     </Column>
   );
 }

@@ -1,21 +1,24 @@
 import { z } from 'zod';
-import { parseRequest } from '@/lib/request';
-import { badRequest, forbidden, json, serviceUnavailable } from '@/lib/response';
-import { requireWorkspaceAccess } from '@/lib/workspace-auth';
-import prisma from '@/lib/prisma';
-import { recordAuditEvent } from '@/queries/prisma';
 import { getBillingConfig } from '@/features/billing/server/provider';
-import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
 import { mapProviderError } from '@/features/billing/server/provider-error';
+import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
+import { isAddOnId } from '@/lib/plans';
+import prisma from '@/lib/prisma';
+import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
+import { parseRequest } from '@/lib/request';
+import { badRequest, forbidden, json, serviceUnavailable, tooManyRequests } from '@/lib/response';
+import { requireWorkspaceAccess } from '@/lib/workspace-auth';
+import { recordAuditEvent } from '@/queries/prisma';
 
 const schema = z.strictObject({
   workspaceId: z.uuid(),
+  addOnId: z.string().min(1),
 });
 
 /**
- * Schedule cancellation at the end of the paid period. The provider call is
- * the confirmation; local access lasts until `current_period_end` even after
- * the provider emits `subscription.cancelled`.
+ * Cancel one monthly capacity add-on at the provider's next billing date.
+ * Lifetime plans are paid once and cannot be cancelled. Local capacity stays
+ * active until Dodo's signed cancellation webhook arrives.
  */
 export async function POST(request: Request) {
   const { auth, body, error } = await parseRequest(request, schema);
@@ -33,6 +36,29 @@ export async function POST(request: Request) {
     });
   }
 
+  if (!isAddOnId(body.addOnId)) {
+    return badRequest({
+      code: 'addon-invalid',
+      message: 'That add-on is not available.',
+    });
+  }
+
+  const rateLimit = await consumeRateLimit({
+    key: rateLimitKey('billing-addon-cancel:workspace', body.workspaceId),
+    limit: 20,
+    windowSeconds: 600,
+  });
+
+  if (!rateLimit.allowed) {
+    return tooManyRequests(
+      {
+        code: 'billing-addon-cancel-rate-limited',
+        message: 'Too many cancellation attempts. Wait a moment and try again.',
+      },
+      rateLimit.retryAfterSeconds,
+    );
+  }
+
   const config = getBillingConfig();
 
   if (!config) {
@@ -42,49 +68,39 @@ export async function POST(request: Request) {
     });
   }
 
-  const subscription = await prisma.client.platformSubscription.findUnique({
-    where: { workspaceId: body.workspaceId },
-    select: { providerSubscriptionId: true, lifecycleStatus: true },
+  const addOn = await prisma.client.workspaceAddOn.findUnique({
+    where: {
+      workspaceId_addOnId: { workspaceId: body.workspaceId, addOnId: body.addOnId },
+    },
+    select: { status: true, providerSubscriptionId: true },
   });
 
-  if (!subscription) {
+  if (!addOn || addOn.status !== 'active' || !addOn.providerSubscriptionId) {
     return badRequest({
-      code: 'subscription-missing',
-      message: 'This workspace has no platform subscription to cancel.',
-    });
-  }
-
-  if (!['ACTIVE', 'TRIALING', 'PAST_DUE'].includes(subscription.lifecycleStatus)) {
-    return badRequest({
-      code: 'subscription-not-active',
-      message: 'This subscription is not active.',
+      code: 'addon-not-active',
+      message: 'This add-on is not active on the workspace.',
     });
   }
 
   try {
     const provider = getDodoBillingProvider(config);
-    await provider.cancelAtPeriodEnd(subscription.providerSubscriptionId);
-
-    await prisma.client.platformSubscription.update({
-      where: { workspaceId: body.workspaceId },
-      data: { cancelAtPeriodEnd: true },
-    });
+    await provider.cancelAtPeriodEnd(addOn.providerSubscriptionId);
 
     await recordAuditEvent({
       auth,
       request,
-      eventType: 'billing.subscription.cancel_scheduled',
+      eventType: 'billing.addon.cancel_scheduled',
       resourceType: 'workspace',
       resourceId: body.workspaceId,
-      metadata: { provider: 'dodo' },
+      metadata: { addOnId: body.addOnId, provider: 'dodo' },
     });
 
-    return json({ ok: true, cancelAtPeriodEnd: true });
+    return json({ ok: true, pending: true, addOnId: body.addOnId });
   } catch (cause) {
     return mapProviderError({
       cause,
-      event: 'billing.cancel.failed',
-      fields: { workspaceId: body.workspaceId },
+      event: 'billing.addon_cancel.failed',
+      fields: { workspaceId: body.workspaceId, addOnId: body.addOnId },
     });
   }
 }

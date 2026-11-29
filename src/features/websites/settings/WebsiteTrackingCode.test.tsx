@@ -146,7 +146,7 @@ test('keeps the standard install when no policy blocks third-party scripts', asy
 
   render(<WebsiteTrackingCode websiteId={websiteId} hostUrl="https://talivia.test" />);
 
-  await screen.findByText('No security-policy changes needed.');
+  await screen.findByText(/Detected Next\.js/);
   expect(screen.queryByText(/CSP|Content-Security-Policy/i)).not.toBeInTheDocument();
   expect(screen.queryByText(/data-host-url/)).not.toBeInTheDocument();
 });

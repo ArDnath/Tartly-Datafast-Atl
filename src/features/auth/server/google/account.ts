@@ -1,10 +1,10 @@
-import { normalizeUsername } from '@/lib/auth-user';
-import prisma from '@/lib/prisma';
 import {
   createPersonalAccount,
-  RegistrationError,
   type RegisteredAccount,
+  RegistrationError,
 } from '@/features/auth/server/registration';
+import { normalizeUsername } from '@/lib/auth-user';
+import prisma from '@/lib/prisma';
 import type { GoogleProfile } from './service';
 
 const USER_SELECT = {

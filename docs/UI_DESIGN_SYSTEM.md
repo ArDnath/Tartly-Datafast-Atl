@@ -250,7 +250,11 @@ The phase tracker expands Phase 9 with UI-1 … UI-14. The sequence is:
 4. **Revenue-first overview** — revenue hero, revenue per visitor, conversion,
    MRR by channel.
 5. **Onboarding shell + steps** — see `docs/ONBOARDING_SPEC.md`.
-6. **Install experience** — snippet card, copy, live verification.
+6. **Install experience** — onboarding is a one-screen card: a small tab row,
+   one plain script with a corner copy control, an inline "follow the guide"
+   row, and one confirm button. Settings → Tracking keeps the full card (CSP
+   analysis, first-party mode, agent prompt, diagnostic, status card). The
+   onboarding tracker step uses a 560px column.
 7. **Pricing page** — two plans, monthly/annual toggle, config-driven.
 8. **Billing + usage** — plan, renewal, usage thresholds.
 9. **Settings** — workspace, members, websites, integrations, security.

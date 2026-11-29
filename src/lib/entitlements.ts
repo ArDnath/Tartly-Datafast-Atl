@@ -1,13 +1,13 @@
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import {
+  applyAddOnsToPlan,
   getPlan,
   getPlanOrNull,
-  resolvePlanForTrafficTier,
-  SETUP_MEMBERS,
-  SETUP_WEBSITES,
   type Plan,
   type PlanFeature,
   planHasFeature,
+  SETUP_MEMBERS,
+  SETUP_WEBSITES,
 } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 
@@ -15,16 +15,17 @@ import prisma from '@/lib/prisma';
  * Plan entitlements are derived from backend billing records, never from the
  * UI and never from a checkout redirect.
  *
- * A workspace without a provider-confirmed subscription may finish onboarding
+ * A workspace without a confirmed lifetime purchase may finish onboarding
  * (one website, one member) but has no ingestion or paid features. There is no
- * free trial: the app shell shows the paywall until a subscription is active.
+ * trial clock: the app shell shows the paywall until payment is confirmed.
  */
 
 export interface WorkspaceEntitlements {
   workspaceId: string;
   plan: Plan | null;
   planId: string | null;
-  trafficTierIndex: number | null;
+  /** Active monthly capacity add-on IDs; they extend the lifetime plan. */
+  addOnIds: string[];
   subscriptionStatus: string;
   /** True only when the provider has confirmed paid access. */
   active: boolean;
@@ -45,11 +46,16 @@ export async function getWorkspaceEntitlements(
       platformSubscription: {
         select: {
           planId: true,
-          trafficTierIndex: true,
           lifecycleStatus: true,
           cancelAtPeriodEnd: true,
           currentPeriodEnd: true,
+          paymentConfirmedAt: true,
+          pastDueEndsAt: true,
         },
+      },
+      addOns: {
+        where: { status: 'active' },
+        select: { addOnId: true },
       },
     },
   });
@@ -59,27 +65,31 @@ export async function getWorkspaceEntitlements(
   }
 
   const subscription = workspace.platformSubscription;
+  // The workspace status column is display/legacy data. Paid entitlement is
+  // derived only from a provider-confirmed platform subscription.
   const active = subscription
     ? billingSubscriptionHasAccess(
         {
           lifecycleStatus: subscription.lifecycleStatus,
           cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
           currentPeriodEnd: subscription.currentPeriodEnd,
+          paymentConfirmedAt: subscription.paymentConfirmedAt,
+          pastDueEndsAt: subscription.pastDueEndsAt,
         },
         now,
       )
-    : workspace.subscriptionStatus === 'active' || workspace.subscriptionStatus === 'trialing';
+    : false;
 
   const planId = subscription?.planId ?? workspace.planId;
-  const basePlan = getPlanOrNull(planId) || getPlan('starter');
-  const trafficTierIndex = subscription?.trafficTierIndex ?? null;
-  const plan = resolvePlanForTrafficTier(basePlan, trafficTierIndex);
+  const basePlan = getPlanOrNull(planId) || getPlan('solo');
+  const addOnIds = active ? workspace.addOns.map(addOn => addOn.addOnId) : [];
+  const plan = applyAddOnsToPlan(basePlan, addOnIds);
 
   return {
     workspaceId: workspace.id,
     plan,
     planId,
-    trafficTierIndex,
+    addOnIds,
     subscriptionStatus: subscription?.lifecycleStatus ?? workspace.subscriptionStatus,
     active,
     setup: !active,

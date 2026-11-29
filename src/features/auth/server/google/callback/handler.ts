@@ -1,19 +1,19 @@
-import { createAuthResponse } from '@/lib/auth-user';
 import { getCookieFromRequest } from '@/lib/auth-cookie';
+import { createAuthResponse } from '@/lib/auth-user';
 import { getIpAddress } from '@/lib/ip';
 import { logger } from '@/lib/logger';
 import { consumeRateLimit, hashRateLimitSubject, rateLimitKey } from '@/lib/rate-limit';
+import { resolvePostSignInPath } from '../../post-signin';
 import { findOrCreateGoogleUser, GoogleAccountError } from '../account';
 import {
   clearGoogleOAuthStateCookie,
-  getGoogleOAuthConfig,
   GOOGLE_OAUTH_STATE_COOKIE,
+  getGoogleOAuthConfig,
   readGoogleOAuthStateToken,
   secureCompare,
 } from '../config';
 import { redirectAfterSignIn, redirectToLogin } from '../redirect';
 import { exchangeGoogleCode, GoogleOAuthError } from '../service';
-import { resolvePostSignInPath } from '../../post-signin';
 
 const CALLBACK_IP_LIMIT = { limit: 30, windowSeconds: 15 * 60 };
 

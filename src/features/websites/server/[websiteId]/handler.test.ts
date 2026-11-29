@@ -144,7 +144,7 @@ test('rejects renaming a website to a domain already used in the workspace', asy
   expect(updateWebsite).not.toHaveBeenCalled();
 });
 
-test('requires an active Pro plan to enable session replay', async () => {
+test('requires a paid lifetime plan with replay to enable session replay', async () => {
   vi.mocked(parseRequest).mockResolvedValue({
     auth: { user: { id: 'user-1', role: 'admin', isAdmin: true } },
     body: { replayEnabled: true },
@@ -163,7 +163,7 @@ test('requires an active Pro plan to enable session replay', async () => {
   expect(updateWebsite).not.toHaveBeenCalled();
 });
 
-test('enables session replay when the workspace has the Pro feature', async () => {
+test('enables session replay when the workspace has the paid replay feature', async () => {
   vi.mocked(parseRequest).mockResolvedValue({
     auth: { user: { id: 'user-1', role: 'admin', isAdmin: true } },
     body: { replayEnabled: true },

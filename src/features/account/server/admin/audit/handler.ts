@@ -1,7 +1,7 @@
 import { z } from 'zod';
+import prisma from '@/lib/prisma';
 import { parseRequest } from '@/lib/request';
 import { forbidden, json } from '@/lib/response';
-import prisma from '@/lib/prisma';
 
 const schema = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(50),

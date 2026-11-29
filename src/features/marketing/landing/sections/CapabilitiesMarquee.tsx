@@ -17,6 +17,8 @@ import {
 } from '@/components/icons';
 import { Parallax } from '../motion/Parallax';
 import { Reveal } from '../motion/Reveal';
+import { planAvailability } from './plan-availability';
+import { ScrollFloat } from '../motion/ScrollFloat';
 
 interface Capability {
   question: string;
@@ -31,7 +33,7 @@ const CAPABILITIES: Capability[] = [
     question: 'Which channel pays?',
     answer: 'Open revenue by channel for any range. See visitors, revenue, and source.',
     tag: 'Attribution',
-    availability: 'Starter and Pro',
+    availability: planAvailability('revenue_attribution'),
     icon: BarChart3Icon,
   },
   {
@@ -39,14 +41,14 @@ const CAPABILITIES: Capability[] = [
     answer:
       'First-touch keeps the visit that created the lead, including referrer, campaign, and landing page.',
     tag: 'First touch',
-    availability: 'Starter and Pro',
+    availability: planAvailability('revenue_attribution'),
     icon: MousePointerClickIcon,
   },
   {
     question: 'What closed the sale?',
     answer: 'Last-touch shows the visit closest to payment, so you see what actually converted.',
     tag: 'Last touch',
-    availability: 'Starter and Pro',
+    availability: planAvailability('revenue_attribution'),
     icon: CreditCardIcon,
   },
   {
@@ -54,14 +56,14 @@ const CAPABILITIES: Capability[] = [
     answer:
       'Funnels show the drop between visit, signup, checkout, and payment. Fix the step that loses the most.',
     tag: 'Funnels',
-    availability: 'Starter and Pro',
+    availability: planAvailability('revenue_attribution'),
     icon: FilterIcon,
   },
   {
     question: 'What happened before checkout?',
     answer: 'Open a session to see pageviews, events, and the payment in one ordered timeline.',
     tag: 'Journeys',
-    availability: 'Pro',
+    availability: planAvailability('journeys'),
     icon: RouteIcon,
   },
   {
@@ -69,7 +71,7 @@ const CAPABILITIES: Capability[] = [
     answer:
       'The landing-page report ranks pages by revenue, not only traffic, so a popular page that never pays is obvious.',
     tag: 'Pages',
-    availability: 'Starter and Pro',
+    availability: planAvailability('revenue_attribution'),
     icon: LayersIcon,
   },
   {
@@ -77,7 +79,7 @@ const CAPABILITIES: Capability[] = [
     answer:
       'Group every payment by UTM source, medium, and campaign. Stop paying for clicks that never become customers.',
     tag: 'Campaigns',
-    availability: 'Starter and Pro',
+    availability: planAvailability('revenue_attribution'),
     icon: TargetIcon,
   },
   {
@@ -85,7 +87,7 @@ const CAPABILITIES: Capability[] = [
     answer:
       'Cohorts and retention show whether customers you win keep paying, not just the first payment.',
     tag: 'Retention',
-    availability: 'Pro',
+    availability: planAvailability('all'),
     icon: UsersIcon,
   },
 ];
@@ -151,20 +153,21 @@ export function CapabilitiesMarquee() {
           <Reveal>
             <p className="lp-eyebrow-pink">The report tour</p>
           </Reveal>
-          <Reveal delay={80}>
-            <h2
-              id="capabilities-title"
-              className="lp-display mt-3 text-3xl sm:text-4xl md:text-5xl"
-            >
-              WHAT YOU CAN <span className="lp-highlight-pink">ANSWER</span>
-            </h2>
-          </Reveal>
-          <Reveal delay={140}>
-            <p className="mt-4 max-w-xl text-center text-sm/6 text-lp-fg-muted">
-              Eight questions between the first click and the payment. Every card is a live report.
-              Hover or tap to pause and read one.
-            </p>
-          </Reveal>
+          <ScrollFloat
+            as="h2"
+            id="capabilities-title"
+            containerClassName="lp-display mt-3 text-3xl sm:text-4xl md:text-5xl"
+          >
+            WHAT YOU CAN <span className="lp-highlight-pink">ANSWER</span>
+          </ScrollFloat>
+          <ScrollFloat
+            as="p"
+            splitBy="words"
+            containerClassName="mt-4 max-w-xl text-center text-sm/6 text-lp-fg-muted"
+          >
+            Eight questions between the first click and the payment. Every card is a live report.
+            Hover or tap to pause and read one.
+          </ScrollFloat>
         </div>
 
         <Reveal delay={180}>

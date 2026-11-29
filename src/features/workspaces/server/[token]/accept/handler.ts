@@ -1,10 +1,10 @@
-import { parseRequest } from '@/lib/request';
-import { badRequest, json, unauthorized } from '@/lib/response';
-import { recordAuditEvent } from '@/queries/prisma';
 import {
   acceptWorkspaceInvitation,
   InvitationError,
 } from '@/features/workspaces/lib/workspace-invitations';
+import { parseRequest } from '@/lib/request';
+import { badRequest, json, unauthorized } from '@/lib/response';
+import { recordAuditEvent } from '@/queries/prisma';
 
 export async function POST(request: Request, { params }: { params: Promise<{ token: string }> }) {
   const { auth, error } = await parseRequest(request);

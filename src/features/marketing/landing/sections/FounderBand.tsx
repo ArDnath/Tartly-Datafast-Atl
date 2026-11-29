@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { ArrowRight as ArrowRightIcon } from '@/components/icons';
 import { Reveal } from '../motion/Reveal';
+import { ScrollFloat } from '../motion/ScrollFloat';
 
 interface FounderCard {
   photo: string;
@@ -52,15 +53,23 @@ export function FounderBand() {
       className="border-b border-lp-line bg-lp-canvas"
     >
       <div className="mx-auto max-w-7xl px-5 py-20 sm:px-6 md:py-28">
-        <Reveal delay={80}>
-          <h2 id="who-title" className="lp-who-statement mt-5">
-            <span className="lp-who-line">Built for the solo founder</span>
-            <span className="lp-who-line">Built for the small engineering team</span>
-            <span className="lp-who-line" data-emphasis="true">
+        <h2 id="who-title" className="lp-who-statement mt-5">
+          <span className="lp-who-line">
+            <ScrollFloat as="span" splitBy="words">
+              Built for the solo founder
+            </ScrollFloat>
+          </span>
+          <span className="lp-who-line">
+            <ScrollFloat as="span" splitBy="words">
+              Built for the small engineering team
+            </ScrollFloat>
+          </span>
+          <span className="lp-who-line" data-emphasis="true">
+            <ScrollFloat as="span" splitBy="words">
               Built for the small agency
-            </span>
-          </h2>
-        </Reveal>
+            </ScrollFloat>
+          </span>
+        </h2>
 
         <div className="lp-who-grid">
           {CARDS.map((card, index) => (

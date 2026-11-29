@@ -1,6 +1,6 @@
+import { authenticateDeveloperRequest } from '@/features/developer/server/context';
 import prisma from '@/lib/prisma';
 import { json } from '@/lib/response';
-import { authenticateDeveloperRequest } from '@/features/developer/server/context';
 
 export const dynamic = 'force-dynamic';
 

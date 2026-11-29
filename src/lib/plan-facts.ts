@@ -1,4 +1,13 @@
-import { formatUsd, type Plan } from './plans';
+import {
+  ADD_ONS,
+  formatUsd,
+  getPlan,
+  planHasFeature,
+  type Plan,
+  PLAN_UPGRADES,
+  SETUP_MEMBERS,
+  SETUP_WEBSITES,
+} from './plans';
 
 /**
  * Renders the plan-facts table that appears in `docs/PRICING_ECONOMICS.md`.
@@ -6,6 +15,9 @@ import { formatUsd, type Plan } from './plans';
  * The point is to make plan numbers unable to drift: the document renders this
  * block, and `pnpm docs:check` fails when the block and `src/lib/plans.ts`
  * disagree. Commentary may surround the block; it must not restate the numbers.
+ *
+ * The same block covers lifetime plans, monthly capacity add-ons, and one-time
+ * tier upgrades. Prices are one-time unless a row says per month.
  */
 
 export const PLAN_FACTS_START = '<!-- BEGIN GENERATED: plan-facts -->';
@@ -14,11 +26,12 @@ export const PLAN_FACTS_END = '<!-- END GENERATED: plan-facts -->';
 type PlanFactRow = readonly [label: string, value: (plan: Plan) => string];
 
 const int = (value: number) => new Intl.NumberFormat('en-US').format(value);
+const yesNo = (value: boolean) => (value ? 'yes' : 'no');
 
 const ROWS: readonly PlanFactRow[] = [
-  ['Monthly', plan => formatUsd(plan.monthlyPriceCents)],
-  ['Annual (two months free)', plan => formatUsd(plan.annualPriceCents)],
+  ['One-time price', plan => formatUsd(plan.priceCents)],
   ['Free trial', () => 'none'],
+  ['Setup allowance', () => `${int(SETUP_WEBSITES)} website, ${int(SETUP_MEMBERS)} member`],
   ['Websites', plan => int(plan.websiteLimit)],
   ['Members', plan => int(plan.memberLimit)],
   ['Billable events / month', plan => int(plan.eventsPerMonth)],
@@ -34,16 +47,56 @@ const ROWS: readonly PlanFactRow[] = [
     'Payment connections',
     plan => (plan.paymentConnectionLimit === null ? 'unlimited' : int(plan.paymentConnectionLimit)),
   ],
+  ['Advanced attribution', plan => yesNo(planHasFeature(plan, 'advanced_attribution'))],
+  [
+    'Consolidated multi-site reporting',
+    plan => yesNo(planHasFeature(plan, 'consolidated_reporting')),
+  ],
+  ['Team invitations', plan => yesNo(planHasFeature(plan, 'team_invitations'))],
 ];
 
-export function renderPlanFacts(plans: readonly Plan[]): string {
-  const header = `| | ${plans.map(plan => `**${plan.name}**`).join(' | ')} |`;
-  const divider = `| ${['---', ...plans.map(() => '---')].join(' | ')} |`;
-  const rows = ROWS.map(
-    ([label, value]) => `| ${label} | ${plans.map(plan => value(plan)).join(' | ')} |`,
-  );
+function renderTable(header: readonly string[], rows: readonly (readonly string[])[]): string {
+  return [
+    `| ${header.join(' | ')} |`,
+    `| ${header.map(() => '---').join(' | ')} |`,
+    ...rows.map(row => `| ${row.join(' | ')} |`),
+  ].join('\n');
+}
 
-  return [PLAN_FACTS_START, header, divider, ...rows, PLAN_FACTS_END].join('\n');
+export function renderPlanFacts(plans: readonly Plan[]): string {
+  const planHeader = ['', ...plans.map(plan => `**${plan.name}**`)];
+  const planRows = ROWS.map(([label, value]) => [label, ...plans.map(value)]);
+
+  const addOnRows = ADD_ONS.map(addOn => {
+    const capacity = [
+      addOn.eventsPerMonth > 0 ? `+${int(addOn.eventsPerMonth)} events/mo` : null,
+      addOn.replaySessionsPerMonth > 0 ? `+${int(addOn.replaySessionsPerMonth)} replays/mo` : null,
+    ].filter((value): value is string => value !== null);
+
+    return [addOn.name, `${formatUsd(addOn.priceCents)}/mo`, capacity.join(', ')];
+  });
+
+  const upgradeRows = PLAN_UPGRADES.map(upgrade => [
+    `${getPlan(upgrade.fromPlanId).name} → ${getPlan(upgrade.toPlanId).name}`,
+    formatUsd(upgrade.priceCents),
+  ]);
+
+  return [
+    PLAN_FACTS_START,
+    renderTable(planHeader, planRows),
+    '',
+    '### Capacity add-ons (monthly; PROPOSED / UNVERIFIED)',
+    '',
+    renderTable(['Add-on', 'Proposed price', 'Added capacity'], addOnRows),
+    '',
+    'Do not create live Dodo products for these prices until measured incremental',
+    'infrastructure cost is recorded in `docs/PRICING_ECONOMICS.md`.',
+    '',
+    '### Lifetime tier upgrades (one-time difference)',
+    '',
+    renderTable(['Upgrade', 'One-time price'], upgradeRows),
+    PLAN_FACTS_END,
+  ].join('\n');
 }
 
 function normalizeLine(line: string): string {

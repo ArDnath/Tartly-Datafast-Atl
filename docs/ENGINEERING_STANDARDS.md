@@ -280,3 +280,131 @@ Rules:
   action: compare the captured desktop/mobile screenshots with the reference
   and watch the toggle and underline at normal speed.
 - [x] History: `docs/PHASES.md` has the dated proof, caveats and N/A record.
+
+## 11. Feature gate record — 2026-11-29 functional QA hardening
+
+- [x] Architecture: changes stay in the owning modules (`analytics/send`,
+  `billing`, `payments/webhooks`, `app-shell`) plus one versioned Prisma
+  migration. Webhook HTTP handlers remain thin; lifecycle decisions live in
+  `src/features/billing/server/service.ts` and `src/lib/billing-lifecycle.ts`.
+  No endpoint, worker, queue, cache, service, ORM or new infrastructure was
+  added. REST/OpenAPI/pagination checks are N/A because no HTTP contract changed.
+- [x] Validation and data: Dodo lifecycle order uses the verified body
+  `timestamp`; product IDs are authoritative and unknown IDs are `unsupported`;
+  a future `past_due_ends_at` is required for `PAST_DUE`. The collector schema
+  still validates every beacon and now preserves only billable `event` types.
+  The migration is additive, backfills existing rows and indexes the new
+  invoice subscription link; the Prisma client was regenerated.
+- [x] Security and tenancy: every billing read/write remains workspace-scoped.
+  Forged analytics signatures, the platform secret replayed against an
+  analytics webhook, cross-workspace reads/writes/checkout, and cross-origin
+  state changes all fail in the local harness. No secret is logged or returned;
+  Polar HMAC comparison uses a constant-time digest.
+- [x] Reliability and idempotency: duplicate webhook IDs return `duplicate`
+  with one `billing_event` row; duplicate collector `eventId` returns a
+  duplicate result with one event and one usage slot; unmatched Dodo events
+  remain retryable; out-of-order payments heal through the paid invoice link;
+  `subscription.active` alone cannot unlock paid access.
+- [x] Observability and operations: existing structured warnings cover failed
+  plan changes and payment-email failures; deploy scripts and smoke tests pass.
+  No new health, alert, backup or deployment dependency was introduced, so R6
+  boxes remain N/A for this slice with trigger: R6 work starts separately.
+- [x] Scale and cost: non-billable beacons no longer reserve quota, fixing a
+  measurable cost/quotas defect. The 200-event local probe is evidence of the
+  collector path only; R7 remains UNVERIFIED because it was not run on a
+  deployed environment with saturation or cost measurements.
+- [x] Tests: 8 targeted files passed 45/45; the full `pnpm gate` result is
+  recorded in `docs/PHASES.md`. The functional harness passed 31 checks with
+  one BLOCKED external dependency.
+- [x] History and honesty: `docs/PHASES.md` and `docs/PRODUCTION_READINESS.md`
+  record commands, artefacts, the Dodo IP blocker, and every UNVERIFIED item.
+- [ ] R4 live checkout, portal and cancellation remain BLOCKED: add the caller
+  IP to the Dodo API key allowlist or supply an unrestricted test key, then
+  rerun the real test-mode journey.
+- [ ] Browser/UAT, email delivery, OAuth completion, replay playback,
+  production load and production pentest are UNVERIFIED in this environment.
+- [ ] Deferred high findings are logged in `docs/PHASES.md` with scope reasons;
+  each requires its own reviewed change rather than a silent skip.
+
+## 12. Feature gate record — 2026-11-29 lifetime plans and add-ons
+
+- [x] Architecture/API: changes stay in the owning billing, pricing, app-shell
+  and docs modules. Checkout and cancel contracts, OpenAPI, provider config,
+  webhook reducer and the versioned Prisma migration were updated together. No
+  new service, queue, cache or infrastructure was introduced. Pagination is
+  N/A because no collection endpoint changed.
+- [x] Validation/data: purchases use a `plan | upgrade | addon` union and must
+  match an exact configured provider product. Checkout metadata is signed and
+  amount-checked; an add-on needs a paid provider event before capacity is
+  granted. Migration backfills legacy `starter`/`pro` rows to `solo`/`studio`.
+- [x] Security/tenancy: every billing read and write is workspace-scoped and
+  role-checked. Platform Dodo billing stays separate from customer payment
+  integrations. No secret is returned to the browser or written to logs; the
+  browser contract exposes only descriptors and status. `N/A: no new customer
+  analytics integration was added in this slice.`
+- [x] Reliability/idempotency: webhook duplicate and out-of-order cases are
+  covered by tests; cancellation keeps add-on capacity to period end; lifetime
+  plans cannot be cancelled. Provider outage returns an honest unavailable
+  state and charges nothing.
+- [x] Observability/operations: existing structured billing log events and
+  deploy scripts are retained and pass 17/17 smoke checks. `N/A: no new
+  health check, alert, backup or deployment dependency was added; R6 work
+  starts separately.`
+- [x] Scale/cost: capacity is represented by one active monthly add-on per
+  type per workspace instead of new infrastructure. Add-on prices are labelled
+  PROPOSED / UNVERIFIED; R7 load and cost proof are `BLOCKED / UNVERIFIED`
+  because no deployed saturation or measured incremental cost was run.
+- [x] Tests: `pnpm gate` passed with 245 test files / 1294 tests passed (1
+  skipped each), format, lint, typecheck, docs, deploy smoke and a 78s
+  production build. Focused panel test covers the legacy payment/plan-price
+  distinction. Exact evidence is in `docs/PHASES.md`.
+- [x] Browser QA: `/pricing` desktop/mobile, `/checkout`, `/app` navigation and
+  `/app/settings/billing` were exercised. Prices, add-on status, logout and
+  upgrade destinations were verified with no page errors; screenshots are
+  recorded in `docs/PHASES.md`. `N/A: live provider checkout is not part of
+  local browser QA and stays BLOCKED.`
+- [x] History: `docs/PHASES.md` has the dated proof, caveats and next step;
+  `docs/PRODUCTION_READINESS.md` records the unresolved R4 gates.
+- [ ] R4 live checkout, portal, webhook confirmation, cancellation and add-on
+  purchase are BLOCKED on Dodo credentials, product IDs and the caller IP
+  allowlist. Human action: supply test-mode credentials/IDs or allowlist this
+  host, then run the real journey.
+- [ ] Add-on prices remain PROPOSED / UNVERIFIED. Human action: record measured
+  incremental infrastructure cost in `docs/PRICING_ECONOMICS.md` before any
+  live sale.
+- [ ] Human visual review of `/tmp/opencode/pricing-desktop.png` and
+  `/tmp/opencode/pricing-mobile.png` is UNVERIFIED because this model could
+  not inspect image content.
+- [x] A scoped local commit follows this record; no push, pull request or CI run was made.
+
+## 13. Feature gate record — 2026-11-30 pricing headline copy
+
+- [x] Architecture: changes stay in `src/features/marketing/landing`. Shared
+  copy is centralized in `pricingCopy.ts` and consumed by the landing band and
+  `/pricing`. No route, handler, service, schema, dependency or new
+  infrastructure changed. REST, OpenAPI and pagination are N/A because no
+  endpoint was touched.
+- [x] Validation/data and security/tenancy: N/A because this is static
+  marketing copy with no request input, tenant-owned data, authentication,
+  secret, provider credential or mutation. No plan limit or price is
+  hardcoded; all figures still come from `src/lib/plans.ts`.
+- [x] Reliability/operations and scale/cost: N/A because no network call,
+  query, cache, worker, storage or ingestion path changed. The existing
+  one-shot `ScrollFloat` animator is reused with no second observer or package.
+  The 1M-RPS stages remain unchanged with the same measured triggers.
+- [x] Accessibility: heading levels stay h2 in the band and h1 on `/pricing`;
+  `ScrollFloat` retains one non-split screen-reader copy with the exact
+  accessible name; explicit line breaks are present in that copy as well as in
+  the visual text.
+- [x] Tests: 3 pricing files / 31 tests passed in the targeted run; full
+  `pnpm gate` exit 0 with 246 test files / 1299 passed / 1 skipped, format,
+  lint, typecheck, docs, deploy smoke and a 111s production build. Exact output
+  is in `docs/PHASES.md` and `/tmp/opencode/gate-pricing-headline.log`.
+- [x] History: `docs/PHASES.md` has the dated proof, caveats and next step.
+- [ ] Browser visual QA of the two headings at 390, 768 and 1440 px is
+  **UNVERIFIED**: no browser session was opened in this slice. Human action:
+  inspect `/#pricing` and `/pricing` and confirm the two intentional line
+  breaks and no horizontal overflow.
+- [ ] No commit, push or PR was made: the working tree holds extensive
+  pre-existing work and the scoped files contain earlier uncommitted pricing
+  edits. Human action: stage only this slice once the tree is clean.

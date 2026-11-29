@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import prisma from '@/lib/prisma';
-import { parseRequest } from '@/lib/request';
-import { badRequest, forbidden, json, notFound, ok } from '@/lib/response';
-import { requireWorkspaceAccess } from '@/lib/workspace-auth';
 import {
   isWorkspaceLogoUrl,
   WORKSPACE_LOGO_MAX_LENGTH,
 } from '@/features/workspaces/lib/workspace-logo';
+import prisma from '@/lib/prisma';
+import { parseRequest } from '@/lib/request';
+import { badRequest, forbidden, json, notFound, ok } from '@/lib/response';
+import { requireWorkspaceAccess } from '@/lib/workspace-auth';
 import { recordAuditEvent } from '@/queries/prisma';
 
 const logoUrlSchema = z

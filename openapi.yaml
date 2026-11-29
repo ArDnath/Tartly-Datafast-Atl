@@ -345,11 +345,16 @@ paths:
     get:
       tags: [Billing]
       summary: Read platform billing state for a workspace
+      description: |
+        Context A (platform billing only). Returns the confirmed lifetime
+        entitlement, real provider invoices, active monthly add-ons, and the
+        purchase descriptors available to this workspace. It never reads a
+        customer's analytics payment connections or revenue.
       parameters:
         - $ref: "#/components/parameters/WorkspaceIdQuery"
       responses:
         "200":
-          description: Plan, subscription, invoices, and available products.
+          description: Lifetime entitlement, invoices, add-ons, and available purchases.
         "404":
           $ref: "#/components/responses/NotFound"
 
@@ -372,7 +377,13 @@ paths:
   /api/billing/checkout:
     post:
       tags: [Billing]
-      summary: Create a hosted Dodo Payments checkout for a plan and traffic tier
+      summary: Create a hosted Dodo Payments checkout for a lifetime purchase
+      description: |
+        Context A (platform billing only). `purchase` is a discriminated
+        union: a one-time lifetime plan, a one-time forward tier upgrade, or a
+        monthly capacity add-on. Nothing is activated by the redirect; only a
+        verified platform webhook writes entitlement. Add-on prices are
+        proposed/UNVERIFIED until measured infrastructure cost is recorded.
       requestBody:
         required: true
         content:
@@ -381,9 +392,13 @@ paths:
               $ref: "#/components/schemas/BillingCheckoutInput"
       responses:
         "200":
-          description: Hosted checkout URL. The plan activates only after the verified webhook.
+          description: Hosted checkout URL and session id.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingCheckoutResult"
         "400":
-          description: Unknown plan, interval, or traffic tier without an exact price.
+          description: Invalid purchase, duplicate entitlement, or no exact configured product.
         "403":
           description: Caller is not the workspace owner.
         "429":
@@ -394,7 +409,7 @@ paths:
   /api/billing/portal:
     post:
       tags: [Billing]
-      summary: Create a Dodo customer portal session
+      summary: Create a Dodo customer portal session for add-on billing
       requestBody:
         required: true
         content:
@@ -412,34 +427,26 @@ paths:
   /api/billing/cancel:
     post:
       tags: [Billing]
-      summary: Schedule cancellation at the end of the paid period
+      summary: Cancel a monthly capacity add-on at the end of its period
+      description: |
+        Cancels a context A add-on subscription only. Lifetime plans are
+        one-time purchases and have no cancellation period. Capacity remains
+        until the add-on period ends.
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/WorkspaceInput"
+              $ref: "#/components/schemas/BillingCancelAddOnInput"
       responses:
         "200":
-          description: Cancellation scheduled. Access remains until the period end.
-        "403":
-          $ref: "#/components/responses/Forbidden"
-
-  /api/billing/change-plan:
-    post:
-      tags: [Billing]
-      summary: Request an immediate prorated plan or traffic-tier change
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: "#/components/schemas/BillingChangePlanInput"
-      responses:
-        "200":
-          description: Change requested. Local state waits for the verified webhook.
+          description: Add-on cancellation scheduled.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BillingAddOnCancellation"
         "400":
-          description: No active subscription or no exact product for the tier.
+          description: Add-on unknown or not active on this workspace.
         "403":
           $ref: "#/components/responses/Forbidden"
 
@@ -449,8 +456,9 @@ paths:
       summary: Dodo Payments platform-billing webhook
       description: |
         Verifies the Standard Webhooks signature over the raw body and is
-        idempotent by webhook id. This is platform billing (context A), not a
-        customer's own Dodo analytics integration.
+        idempotent by webhook id. Confirms one-time lifetime plan/upgrade
+        purchases and monthly add-on events for platform billing (context A),
+        never a customer's own Dodo analytics integration (context B).
       security: []
       requestBody:
         required: true
@@ -508,55 +516,91 @@ components:
       required: [workspaceId]
       properties:
         workspaceId: { type: string, format: uuid }
-    BillingProductAvailability:
+    PlanId:
+      type: string
+      enum: [solo, studio, agency]
+    AddOnId:
+      type: string
+      enum: [events_250k, events_500k, events_1m, replays_250]
+    BillingPurchasePlan:
       type: object
-      required: [planId, interval]
+      additionalProperties: false
+      required: [kind, planId]
       properties:
-        planId: { type: string, enum: [starter, pro] }
-        interval: { type: string, enum: [monthly, annual] }
-        tierIndex:
-          type: integer
-          minimum: 0
-          maximum: 7
-          description: Exact traffic tier. Omit for the plan's base default-tier product.
+        kind: { type: string, const: plan }
+        planId: { $ref: "#/components/schemas/PlanId" }
+      description: One-time lifetime plan purchase.
+    BillingPurchaseUpgrade:
+      type: object
+      additionalProperties: false
+      required: [kind, fromPlanId, toPlanId]
+      properties:
+        kind: { type: string, const: upgrade }
+        fromPlanId: { $ref: "#/components/schemas/PlanId" }
+        toPlanId: { $ref: "#/components/schemas/PlanId" }
+      description: One-time difference to a higher lifetime tier; forward-only.
+    BillingPurchaseAddOn:
+      type: object
+      additionalProperties: false
+      required: [kind, addOnId]
+      properties:
+        kind: { type: string, const: addon }
+        addOnId: { $ref: "#/components/schemas/AddOnId" }
+      description: Monthly capacity add-on; requires a confirmed lifetime plan.
+    BillingPurchase:
+      oneOf:
+        - $ref: "#/components/schemas/BillingPurchasePlan"
+        - $ref: "#/components/schemas/BillingPurchaseUpgrade"
+        - $ref: "#/components/schemas/BillingPurchaseAddOn"
+      discriminator:
+        propertyName: kind
+      description: The purchase descriptors used by checkout and availableProducts.
     BillingAccess:
       type: object
       required: [workspaceId, configured, paid, requiresPayment, availableProducts, role]
       properties:
         workspaceId: { type: string, format: uuid }
         role: { type: string, enum: [OWNER, ADMIN, MEMBER, VIEWER] }
-        planId: { type: string, nullable: true }
-        subscriptionStatus: { type: string }
+        planId:
+          allOf:
+            - $ref: "#/components/schemas/PlanId"
+          nullable: true
+        subscriptionStatus: { type: string, description: Lifetime lifecycle state. }
         configured: { type: boolean }
         paid: { type: boolean }
         requiresPayment: { type: boolean }
         availableProducts:
           type: array
           items:
-            $ref: "#/components/schemas/BillingProductAvailability"
+            $ref: "#/components/schemas/BillingPurchase"
     BillingCheckoutInput:
       type: object
-      required: [workspaceId, planId]
+      additionalProperties: false
+      required: [workspaceId, purchase]
       properties:
         workspaceId: { type: string, format: uuid }
-        planId: { type: string, enum: [starter, pro] }
-        interval: { type: string, enum: [monthly, annual], default: monthly }
-        tierIndex:
-          type: integer
-          minimum: 0
-          maximum: 7
-          default: 3
-          description: Exact traffic tier shown on the pricing slider.
-    BillingChangePlanInput:
+        purchase: { $ref: "#/components/schemas/BillingPurchase" }
+    BillingCheckoutResult:
       type: object
-      required: [workspaceId, planId]
+      required: [url, sessionId]
+      properties:
+        url: { type: string, format: uri }
+        sessionId: { type: string }
+      description: Hosted session details; the redirect itself grants no access.
+    BillingCancelAddOnInput:
+      type: object
+      additionalProperties: false
+      required: [workspaceId, addOnId]
       properties:
         workspaceId: { type: string, format: uuid }
-        planId: { type: string, enum: [starter, pro] }
-        tierIndex:
-          type: integer
-          minimum: 0
-          maximum: 7
+        addOnId: { $ref: "#/components/schemas/AddOnId" }
+    BillingAddOnCancellation:
+      type: object
+      required: [ok, cancelAtPeriodEnd]
+      properties:
+        ok: { type: boolean, const: true }
+        cancelAtPeriodEnd: { type: boolean, const: true }
+      description: Capacity stays active until the add-on period ends.
     Error:
       type: object
       required: [error]

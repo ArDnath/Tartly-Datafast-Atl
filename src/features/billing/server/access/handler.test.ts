@@ -1,7 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import type { WorkspaceBillingAccess } from '@/features/billing/lib/access';
+import { getWorkspaceBillingAccess } from '@/features/billing/server/access/service';
 import { parseRequest } from '@/lib/request';
 import { requireWorkspaceAccess } from '@/lib/workspace-auth';
-import { getWorkspaceBillingAccess } from '@/features/billing/server/access/service';
 import { GET } from './handler';
 
 vi.mock('@/lib/request', () => ({ parseRequest: vi.fn() }));
@@ -10,15 +11,28 @@ vi.mock('@/features/billing/server/access/service', () => ({
   getWorkspaceBillingAccess: vi.fn(),
 }));
 
-const state = {
+const state: WorkspaceBillingAccess = {
   workspaceId: 'workspace-1',
-  planId: 'starter',
-  subscriptionStatus: 'incomplete',
+  planId: 'studio',
+  subscriptionStatus: 'LIFETIME',
   configured: true,
-  paid: false,
-  requiresPayment: true,
-  subscription: null,
-  availableProducts: [],
+  paid: true,
+  requiresPayment: false,
+  subscription: {
+    planId: 'studio',
+    interval: 'lifetime',
+    lifecycleStatus: 'LIFETIME',
+    currentPeriodEnd: null,
+    cancelAtPeriodEnd: false,
+  },
+  addOns: [],
+  availableProducts: [
+    { kind: 'plan', planId: 'solo' },
+    { kind: 'plan', planId: 'studio' },
+    { kind: 'plan', planId: 'agency' },
+    { kind: 'upgrade', fromPlanId: 'studio', toPlanId: 'agency' },
+    { kind: 'addon', addOnId: 'events_250k' },
+  ],
 };
 
 beforeEach(() => {
@@ -31,7 +45,7 @@ beforeEach(() => {
   vi.mocked(getWorkspaceBillingAccess).mockResolvedValue(state);
 });
 
-test('returns the access state with the caller role', async () => {
+test('returns the lifetime access state with the caller role', async () => {
   const response = await GET(
     new Request('https://app.example.com/api/billing/access?workspaceId=workspace-1'),
   );
@@ -51,4 +65,14 @@ test('does not leak a workspace the caller cannot access', async () => {
 
   expect(response.status).toBe(404);
   expect(getWorkspaceBillingAccess).not.toHaveBeenCalled();
+});
+
+test('returns 404 when the workspace has no billing access record', async () => {
+  vi.mocked(getWorkspaceBillingAccess).mockResolvedValue(null);
+
+  const response = await GET(
+    new Request('https://app.example.com/api/billing/access?workspaceId=workspace-1'),
+  );
+
+  expect(response.status).toBe(404);
 });

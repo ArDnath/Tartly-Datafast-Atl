@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import { BRAND } from '@/lib/brand';
 import { SettingsLayout } from '@/features/settings/SettingsLayout';
+import { BRAND } from '@/lib/brand';
 
 export default function ({ children }: { children: React.ReactNode }) {
   return <SettingsLayout>{children}</SettingsLayout>;

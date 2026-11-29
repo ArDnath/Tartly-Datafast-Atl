@@ -2,22 +2,18 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useApi } from '@/components/hooks';
-import {
-  InstallExperience,
-  type InstallVerifyState,
-} from '@/features/websites/components/InstallExperience';
+import type { InstallVerifyState } from '@/features/websites/components/InstallExperience';
 import { BRAND } from '@/lib/brand';
-import { Reveal, StepHeading } from '../components/OnboardingControls';
+import { Reveal, StepCard, StepHeading } from '../components/OnboardingControls';
 import styles from '../Onboarding.module.css';
+import { TrackerAgentPrompt } from './TrackerAgentPrompt';
 
 export function TrackerStep({
   website,
   onContinue,
-  onBack,
 }: {
   website: { id: string; domain: string | null };
   onContinue: () => void;
-  onBack: () => void;
 }) {
   const { get: apiGet } = useApi();
   const [hostUrl, setHostUrl] = useState<string>(BRAND.url);
@@ -62,43 +58,40 @@ export function TrackerStep({
     };
   }, [checkInstallation]);
 
-  const displayVerify = verify ?? { installed: false, eventCount: 0, lastEventAt: null };
+  const installed = verify?.installed ?? false;
+  const eventCount = verify?.eventCount ?? 0;
+  const statusText = installed
+    ? eventCount > 0
+      ? `Ready to go — ${eventCount.toLocaleString('en-US')} event${eventCount === 1 ? '' : 's'} received.`
+      : 'Ready to go.'
+    : (verifyError ??
+      'Waiting for your first event. Deploy the prompt, then open your site to start the check.');
 
   return (
-    <>
+    <StepCard>
       <StepHeading
         title="Install the tracker"
-        subtitle={`Paste one script into ${website.domain || 'your site'} so ${BRAND.name} can measure visits, sessions, and the path to revenue.`}
+        subtitle={`One prompt installs ${BRAND.name} on ${website.domain || 'your site'} and starts measuring visits and the path to revenue.`}
       />
 
       <div className={styles.form}>
-        <InstallExperience
-          websiteId={website.id}
-          domain={website.domain}
-          hostUrl={hostUrl}
-          variant="onboarding"
-          verify={displayVerify}
-          verifyError={verifyError}
-          onCheckVerify={() => void checkInstallation()}
-          renderSection={(index, node) => <Reveal index={index + 1}>{node}</Reveal>}
-        />
-
-        <Reveal index={5} className={styles.actions}>
-          <button type="button" className={styles.secondary} onClick={onBack}>
-            Back
-          </button>
-          <button type="button" className={styles.primary} onClick={onContinue}>
-            Continue
-          </button>
+        <Reveal index={1}>
+          <TrackerAgentPrompt websiteId={website.id} domain={website.domain} hostUrl={hostUrl} />
         </Reveal>
 
-        <Reveal index={6}>
-          <p className={styles.inlineNote}>
-            The tracker only needs the website ID. It is a public identifier, not a secret. You can
-            verify the install later in Settings → Websites.
+        <Reveal index={2}>
+          <p className={styles.installStatus} data-installed={installed}>
+            <span className={styles.installStatusDot} aria-hidden="true" />
+            {statusText}
           </p>
         </Reveal>
+
+        <Reveal index={3}>
+          <button type="button" className={styles.primary} onClick={onContinue}>
+            OK, I&apos;ve installed the script
+          </button>
+        </Reveal>
       </div>
-    </>
+    </StepCard>
   );
 }

@@ -1,49 +1,28 @@
-import { Button, ListItem, Row, Select } from '@talivia/react-zen';
-import { useState } from 'react';
+'use client';
+
+import { SettingsActions, SettingsButton, SettingsCombobox } from '@/components/common/SettingsUI';
 import { useLocale, useMessages } from '@/components/hooks';
 import { DEFAULT_LOCALE } from '@/lib/constants';
 import { languages } from '@/lib/lang';
 
 export function LanguageSetting() {
-  const [search, setSearch] = useState('');
   const { t, labels } = useMessages();
   const { locale, saveLocale } = useLocale();
-  const items = search
-    ? Object.keys(languages).filter(n => {
-        return (
-          n.toLowerCase().includes(search.toLowerCase()) ||
-          languages[n].label.toLowerCase().includes(search.toLowerCase())
-        );
-      })
-    : Object.keys(languages);
-
-  const handleReset = () => saveLocale(DEFAULT_LOCALE);
-
-  const handleOpen = (isOpen: boolean) => {
-    if (isOpen) {
-      setSearch('');
-    }
-  };
 
   return (
-    <Row gap>
-      <Select
+    <SettingsActions>
+      <SettingsCombobox
+        label={t(labels.language)}
+        items={Object.entries(languages).map(([value, language]) => ({
+          value,
+          label: language.label,
+        }))}
         value={locale}
-        onChange={val => saveLocale(val as string)}
-        allowSearch
-        onSearch={setSearch}
-        onOpenChange={handleOpen}
-        listProps={{ style: { maxHeight: 300 } }}
-        style={{ minWidth: '250px' }}
-      >
-        {items.map(item => (
-          <ListItem key={item} id={item}>
-            {languages[item].label}
-          </ListItem>
-        ))}
-        {!items.length && <ListItem></ListItem>}
-      </Select>
-      <Button onPress={handleReset}>{t(labels.reset)}</Button>
-    </Row>
+        onValueChange={next => next && saveLocale(next)}
+        placeholder="Search languages"
+        emptyMessage="No matching languages"
+      />
+      <SettingsButton onClick={() => saveLocale(DEFAULT_LOCALE)}>{t(labels.reset)}</SettingsButton>
+    </SettingsActions>
   );
 }

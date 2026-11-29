@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { ScrollFloat } from '../motion/ScrollFloat';
 import { subscribeScroll } from '../motion/scrollFrame';
 import {
   AttributionScene,
@@ -62,7 +63,7 @@ const READING_LINE = 0.44;
 export function RevenueJourney() {
   const sectionRef = useRef<HTMLElement | null>(null);
   const railRef = useRef<HTMLOListElement | null>(null);
-  const fillRef = useRef<HTMLSpanElement | null>(null);
+  const highlightRef = useRef<HTMLSpanElement | null>(null);
   const stepRefs = useRef<(HTMLLIElement | null)[]>([]);
   const [active, setActive] = useState(0);
   const [live, setLive] = useState(false);
@@ -114,10 +115,10 @@ export function RevenueJourney() {
         }
       }
 
-      const progress = Math.min(Math.max((line - railRect.top) / railRect.height, 0), 1);
-      const fill = fillRef.current;
-      if (fill) {
-        fill.style.transform = `scaleY(${Math.round(progress * 1000) / 1000})`;
+      const highlight = highlightRef.current;
+      const target = stepRefs.current[next];
+      if (highlight && target) {
+        highlight.style.transform = `translate3d(0, ${target.offsetTop}px, 0)`;
       }
 
       setActive(previous => (previous === next ? previous : next));
@@ -139,20 +140,18 @@ export function RevenueJourney() {
       <div className="rj-wrap">
         <header className="rj-head">
           <h2 id="features-title" className="rj-title">
-            <span>Traffic tells you who came.</span>
-            <span className="rj-title-accent">Revenue tells you who paid.</span>
+            <span>
+              <ScrollFloat as="span">Traffic tells you who came.</ScrollFloat>
+            </span>
+            <span className="rj-title-accent">
+              <ScrollFloat as="span">Revenue tells you who paid.</ScrollFloat>
+            </span>
           </h2>
-
-          <svg className="rj-head-underline" viewBox="0 0 300 18" aria-hidden="true">
-            <path d="M3 13C62 5 146 2 297 7" pathLength="1" />
-          </svg>
         </header>
 
         <div className="rj-body">
           <div className="rj-rail">
-            <span className="rj-rail-line" aria-hidden="true">
-              <span ref={fillRef} className="rj-rail-fill" />
-            </span>
+            <span ref={highlightRef} className="rj-step-highlight" aria-hidden="true" />
 
             <ol className="rj-steps" ref={railRef}>
               {STEPS.map((step, index) => {

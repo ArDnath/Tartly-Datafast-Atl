@@ -1,16 +1,25 @@
 'use client';
 
-import { Column, Grid, Heading, Row, Text } from '@talivia/react-zen';
 import { useQuery } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import Link from '@/components/common/Link';
 import { useApi, useNavigation } from '@/components/hooks';
+import {
+  ArrowUpRight,
+  CreditCard,
+  Internet as Globe2,
+  Lock,
+  Network,
+  User as UserRound,
+  Group as Users,
+} from '@/components/icons';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
 import { useWebsiteOverviewQuery } from '@/features/portfolio/hooks/useWebsiteOverviewQuery';
 import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
 import { BRAND } from '@/lib/brand';
 import { getPlanOrNull } from '@/lib/plans';
 import type { UsageMeter } from '@/lib/usage';
+import styles from '@/components/common/Settings.module.css';
 
 interface WorkspaceUsageResponse {
   planId: string | null;
@@ -22,35 +31,78 @@ interface WorkspaceUsageResponse {
   members: { used: number; limit: number };
 }
 
-const CARD_STYLE = {
-  background: 'var(--talivia-card-background)',
-  borderColor: 'var(--talivia-card-border)',
-  borderRadius: 20,
-} as const;
-
 function formatPercent(meter: UsageMeter) {
   return meter.included ? `${Math.round(meter.percent)}%` : 'Not included';
 }
 
+function formatNumber(value: number) {
+  return new Intl.NumberFormat('en-US').format(Math.max(0, Math.round(value)));
+}
+
+function formatDate(value: string) {
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(value));
+}
+
+function statusTone(status?: UsageMeter['status']) {
+  if (!status) return undefined;
+  if (status === 'ok') return 'good';
+  if (status === 'warning' || status === 'grace' || status === 'limit') return 'warn';
+  return undefined;
+}
+
 function SettingsCard({
+  href,
+  icon,
   title,
   detail,
-  children,
+  status,
+  statusToneValue,
+  action = 'Open',
 }: {
+  href: string;
+  icon: ReactNode;
   title: string;
   detail: string;
-  children: ReactNode;
+  status: string;
+  statusToneValue?: 'good' | 'warn';
+  action?: string;
 }) {
   return (
-    <Column border padding="4" gap="3" style={CARD_STYLE} minHeight="168px">
-      <Column gap="1">
-        <Text weight="bold">{title}</Text>
-        <Text size="sm" color="muted">
-          {detail}
-        </Text>
-      </Column>
-      {children}
-    </Column>
+    <Link href={href} className={styles.card}>
+      <div className={styles.cardHeader}>
+        <span className={styles.iconWrap} aria-hidden="true">
+          {icon}
+        </span>
+        <span className={styles.cardArrow} aria-hidden="true">
+          <ArrowUpRight />
+        </span>
+      </div>
+      <div className={styles.cardBody}>
+        <h3 className={styles.cardTitle}>{title}</h3>
+        <p className={styles.cardDetail}>{detail}</p>
+      </div>
+      <div className={styles.cardFooter}>
+        <span className={styles.cardStatus}>
+          <span className={styles.cardStatusDot} data-tone={statusToneValue} aria-hidden="true" />
+          <span className={styles.cardStatusText}>{status}</span>
+        </span>
+        <span className={styles.cardAction}>{action}</span>
+      </div>
+    </Link>
+  );
+}
+
+function Stat({ label, value, detail }: { label: string; value: string; detail: string }) {
+  return (
+    <div className={styles.stat}>
+      <span className={styles.statLabel}>{label}</span>
+      <span className={styles.statValue}>{value}</span>
+      <span className={styles.statDetail}>{detail}</span>
+    </div>
   );
 }
 
@@ -69,130 +121,167 @@ export function SettingsHomePage() {
   });
 
   if (workspaceLoading) {
-    return <Text color="muted">Loading settings…</Text>;
+    return <p style={{ color: 'var(--text-muted)', margin: 0 }}>Loading settings…</p>;
   }
 
   if (!workspaceId || !activeWorkspace) {
     return (
-      <Column gap="3">
-        <Heading size="lg">Settings</Heading>
-        <Text color="muted">
-          Create or select a workspace to see its plan, websites, integrations, and account state.
-        </Text>
-      </Column>
+      <div className={styles.page}>
+        <section className={styles.hero}>
+          <div className={styles.heroTop}>
+            <div>
+              <p className={styles.heroEyebrow}>
+                <span className={styles.heroEyebrowDot} aria-hidden="true" />
+                Settings
+              </p>
+              <h1 className={styles.heroTitle}>Workspace settings</h1>
+              <p className={styles.heroDescription}>
+                Create or select a workspace to see its plan, websites, integrations, and account
+                state.
+              </p>
+            </div>
+          </div>
+        </section>
+      </div>
     );
   }
 
   const plan = getPlanOrNull(activeWorkspace.planId);
   const usage = usageQuery.data;
   const websiteCount = websitesData?.data?.length ?? usage?.websites.used ?? 0;
+  const memberCount = usage?.members.used;
+  const eventStatus = usage ? formatPercent(usage.events) : 'Loading';
+  const eventTone = statusTone(usage?.events.status);
+  const resetLabel = usage?.resetAt ? `Resets ${formatDate(usage.resetAt)}` : 'Usage period';
 
   return (
-    <Column gap="5">
-      <Column gap="1">
-        <Heading size="lg">Workspace settings</Heading>
-        <Text color="muted">
-          One place for the workspace, its sites, analytics integrations, plan, and account security
-          in {BRAND.name}. Change the active workspace from the top navigation.
-        </Text>
-      </Column>
-
-      <Grid columns={{ base: '1fr', md: 'repeat(2, minmax(0, 1fr))' }} gap="3">
-        <SettingsCard title="Workspace" detail="Members, roles, and invitations.">
-          <Column gap="1">
-            <Text weight="bold" truncate>
+    <div className={styles.page}>
+      <section className={styles.hero} aria-labelledby="settings-overview-title">
+        <div className={styles.heroTop}>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 10, minWidth: 0 }}>
+            <p className={styles.heroEyebrow}>
+              <span className={styles.heroEyebrowDot} aria-hidden="true" />
+              Control center
+            </p>
+            <h1 id="settings-overview-title" className={styles.heroTitle}>
               {activeWorkspace.name}
-            </Text>
-            <Text size="sm" color="muted">
-              {plan ? `${plan.name} plan` : 'No plan selected'} ·{' '}
-              {activeWorkspace.subscriptionStatus}
-            </Text>
-          </Column>
-          <Link
-            href={renderUrl('/app/settings/workspace', false)}
-            style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-          >
-            Manage workspace
-          </Link>
-        </SettingsCard>
+            </h1>
+            <p className={styles.heroDescription}>
+              Manage the workspace, sites, revenue integrations, plan, and account security in{' '}
+              {BRAND.name}. Use the top navigation to switch workspaces.
+            </p>
+          </div>
+          <div className={styles.planBadge} aria-label="Current plan">
+            <span className={styles.planBadgeLabel}>Plan</span>
+            <span className={styles.planBadgeValue}>{plan?.name ?? 'Not selected'}</span>
+          </div>
+        </div>
 
-        <SettingsCard title="Plan and usage" detail="Allowances, reset date, and ingestion state.">
-          <Text size="sm" color="muted">
-            {usage
-              ? `${usage.websites.used} / ${usage.websites.limit} websites · ${usage.members.used} / ${usage.members.limit} members`
-              : 'Usage is loading.'}
-          </Text>
-          <Text size="sm" color="muted">
-            {usage ? `Billable events: ${formatPercent(usage.events)} used` : '—'}
-          </Text>
-          <Link
-            href={renderUrl('/app/settings/billing', false)}
-            style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-          >
-            Open plan and usage
-          </Link>
-        </SettingsCard>
+        <div className={styles.stats} aria-label="Workspace summary">
+          <Stat
+            label="Websites"
+            value={formatNumber(websiteCount)}
+            detail={
+              usage
+                ? `${formatNumber(usage.websites.used)} / ${formatNumber(usage.websites.limit)} used`
+                : 'In this workspace'
+            }
+          />
+          <Stat
+            label="Members"
+            value={memberCount === undefined ? '—' : formatNumber(memberCount)}
+            detail={
+              usage
+                ? `${formatNumber(usage.members.used)} / ${formatNumber(usage.members.limit)} used`
+                : 'Workspace access'
+            }
+          />
+          <Stat
+            label="Events"
+            value={eventStatus}
+            detail={usage?.events.included ? 'Billable allowance used' : 'Allowance status'}
+          />
+          <Stat
+            label="Period"
+            value={usage?.resetAt ? formatDate(usage.resetAt) : '—'}
+            detail={resetLabel}
+          />
+        </div>
+      </section>
 
-        <SettingsCard title="Websites" detail="Sites in this workspace and their trackers.">
-          <Text size="sm" color="muted">
-            {websiteCount} website{websiteCount === 1 ? '' : 's'} in {activeWorkspace.name}.
-          </Text>
-          <Link
-            href={renderUrl('/app/settings/websites', false)}
-            style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-          >
-            Manage websites
-          </Link>
-        </SettingsCard>
+      <div className={styles.sectionHeader}>
+        <div>
+          <h2 className={styles.sectionTitle}>Settings areas</h2>
+          <p className={styles.sectionDescription}>
+            Configuration for your workspace, data sources, and account.
+          </p>
+        </div>
+      </div>
+
+      <div className={styles.grid}>
+        <SettingsCard
+          href={renderUrl('/app/settings/workspace', false)}
+          icon={<Users />}
+          title="Workspace"
+          detail="Members, roles, invitations, and the workspace identity your team shares."
+          status={
+            usage
+              ? `${formatNumber(usage.members.used)} / ${formatNumber(usage.members.limit)} members`
+              : activeWorkspace.subscriptionStatus
+          }
+          statusToneValue="good"
+          action="Manage"
+        />
 
         <SettingsCard
+          href={renderUrl('/app/settings/billing', false)}
+          icon={<CreditCard />}
+          title="Plan and usage"
+          detail="Plan allowances, billing period, and billable ingestion health."
+          status={usage ? `Events ${eventStatus} used` : 'Usage loading'}
+          statusToneValue={eventTone}
+          action="View plan"
+        />
+
+        <SettingsCard
+          href={renderUrl('/app/settings/websites', false)}
+          icon={<Globe2 />}
+          title="Websites"
+          detail="Sites in this workspace, tracker setup, and website-level configuration."
+          status={`${formatNumber(websiteCount)} website${websiteCount === 1 ? '' : 's'}`}
+          statusToneValue="good"
+          action="Manage"
+        />
+
+        <SettingsCard
+          href={renderUrl('/app/settings/integrations', false)}
+          icon={<Network />}
           title="Integrations"
-          detail="Payment providers that feed revenue attribution."
-        >
-          <Text size="sm" color="muted">
-            Stripe, Dodo Payments, Lemon Squeezy, Polar, Yolfi, and the manual payment API connect
-            per website.
-          </Text>
-          <Link
-            href={renderUrl('/app/settings/integrations', false)}
-            style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-          >
-            Review integrations
-          </Link>
-        </SettingsCard>
+          detail="Connect payment providers so revenue can be attributed to traffic sources."
+          status="Stripe, Dodo, Lemon Squeezy, Polar, Yolfi"
+          action="Review"
+        />
 
-        <SettingsCard title="Security" detail="Sign-in, email verification, and account deletion.">
-          <Text size="sm" color="muted">
-            {user?.emailVerifiedAt ? 'Email address verified.' : 'Email address not verified yet.'}
-          </Text>
-          <Link
-            href={renderUrl('/app/settings/security', false)}
-            style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-          >
-            Open security
-          </Link>
-        </SettingsCard>
+        <SettingsCard
+          href={renderUrl('/app/settings/security', false)}
+          icon={<Lock />}
+          title="Security"
+          detail="Sign-in, email verification, account deletion, and platform admin controls."
+          status={user?.emailVerifiedAt ? 'Email verified' : 'Email not verified'}
+          statusToneValue={user?.emailVerifiedAt ? 'good' : 'warn'}
+          action="Open"
+        />
 
-        <SettingsCard title="Account" detail="Profile, password, and display preferences.">
-          <Text size="sm" color="muted" truncate>
-            {user?.username || 'Signed out'}
-          </Text>
-          <Row gap="3" alignItems="center" wrap="wrap">
-            <Link
-              href={renderUrl('/app/settings/account', false)}
-              style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-            >
-              Manage account
-            </Link>
-            <Link
-              href={renderUrl('/app/settings/preferences', false)}
-              style={{ color: 'var(--text-muted)', fontSize: 13 }}
-            >
-              Preferences
-            </Link>
-          </Row>
-        </SettingsCard>
-      </Grid>
-    </Column>
+        <SettingsCard
+          href={renderUrl('/app/settings/account', false)}
+          icon={<UserRound />}
+          title="Account"
+          detail="Profile details, password, preferences, and personal settings."
+          status={user?.username || 'Signed in'}
+          statusToneValue="good"
+          action="Manage"
+        />
+      </div>
+    </div>
   );
 }

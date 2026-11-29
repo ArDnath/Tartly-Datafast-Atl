@@ -1,13 +1,13 @@
-import type { Auth } from '@/lib/types';
 import { hash, uuid } from '@/lib/crypto';
-import { getWorkspaceEntitlements, getMemberLimit } from '@/lib/entitlements';
 import { sendWorkspaceInvitationEmail } from '@/lib/email';
+import { getMemberLimit, getWorkspaceEntitlements } from '@/lib/entitlements';
 import prisma from '@/lib/prisma';
+import type { Auth } from '@/lib/types';
 import {
   hasMinimumRole,
+  isWorkspaceRole,
   requireWorkspaceAccess,
   type WorkspaceRole,
-  isWorkspaceRole,
 } from '@/lib/workspace-auth';
 
 export type InvitationRole = Exclude<WorkspaceRole, 'OWNER'>;

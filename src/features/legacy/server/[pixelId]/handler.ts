@@ -1,7 +1,7 @@
 import { legacyFeatureDisabled } from '@/features/legacy/lib/legacy-features';
+import { canViewPixel } from '@/features/legacy/lib/permissions';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
-import { canViewPixel } from '@/features/legacy/lib/permissions';
 import { getPixel } from '@/queries/prisma/pixel';
 
 export async function GET(request: Request, { params }: { params: Promise<{ pixelId: string }> }) {

@@ -1,1 +1,1 @@
-export { GET, POST, DELETE } from '@/features/websites/server/[websiteId]/handler';
+export { DELETE, GET, POST } from '@/features/websites/server/[websiteId]/handler';

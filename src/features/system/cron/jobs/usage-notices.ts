@@ -1,7 +1,7 @@
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
-import { getPublicOrigin } from '@/lib/get-base-url';
 import { sendUsageNoticeEmail, type UsageNoticeEmail } from '@/lib/email';
-import { getPlan, getPlanOrNull, resolvePlanForTrafficTier } from '@/lib/plans';
+import { getPublicOrigin } from '@/lib/get-base-url';
+import { applyAddOnsToPlan, getPlan, getPlanOrNull } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { EVENT_GRACE, getUsagePeriodRange, getUsageStatus } from '@/lib/usage';
 
@@ -68,11 +68,16 @@ export async function runUsageNoticeJob({
           platformSubscription: {
             select: {
               planId: true,
-              trafficTierIndex: true,
               lifecycleStatus: true,
               cancelAtPeriodEnd: true,
               currentPeriodEnd: true,
+              paymentConfirmedAt: true,
+              pastDueEndsAt: true,
             },
+          },
+          addOns: {
+            where: { status: 'active' },
+            select: { addOnId: true },
           },
           owner: {
             select: { username: true, deletedAt: true, suspendedAt: true },
@@ -98,10 +103,12 @@ export async function runUsageNoticeJob({
             lifecycleStatus: subscription.lifecycleStatus,
             cancelAtPeriodEnd: subscription.cancelAtPeriodEnd,
             currentPeriodEnd: subscription.currentPeriodEnd,
+            paymentConfirmedAt: subscription.paymentConfirmedAt,
+            pastDueEndsAt: subscription.pastDueEndsAt,
           },
           now,
         )
-      : workspace.subscriptionStatus === 'active' || workspace.subscriptionStatus === 'trialing';
+      : false;
 
     // Setup-only workspaces have no paid plan. They get an in-app setup
     // allowance message, not a plan-limit email that would be misleading.
@@ -110,9 +117,9 @@ export async function runUsageNoticeJob({
     }
 
     const planId = subscription?.planId ?? workspace.planId;
-    const plan = resolvePlanForTrafficTier(
-      getPlanOrNull(planId) || getPlan('starter'),
-      subscription?.trafficTierIndex,
+    const plan = applyAddOnsToPlan(
+      getPlanOrNull(planId) || getPlan('solo'),
+      workspace.addOns?.map(addOn => addOn.addOnId) ?? [],
     );
     const status = getUsageStatus(period.eventsCount, plan.eventsPerMonth, EVENT_GRACE);
 

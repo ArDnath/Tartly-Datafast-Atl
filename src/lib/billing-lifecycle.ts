@@ -12,6 +12,7 @@ export const BILLING_LIFECYCLE_STATUSES = [
   'INCOMPLETE',
   'TRIALING',
   'ACTIVE',
+  'LIFETIME',
   'PAST_DUE',
   'SUSPENDED',
   'CANCELLED',
@@ -20,7 +21,8 @@ export const BILLING_LIFECYCLE_STATUSES = [
 
 export type BillingLifecycleStatus = (typeof BILLING_LIFECYCLE_STATUSES)[number];
 
-export type BillingInterval = 'monthly' | 'annual';
+/** Lifetime plans are paid once. Monthly is used only for capacity add-ons. */
+export type BillingInterval = 'lifetime' | 'monthly';
 
 /** Provider statuses documented by Dodo Payments (fetched 2026-11-05). */
 export type DodoSubscriptionStatus =
@@ -118,12 +120,16 @@ export interface BillingAccessState {
   lifecycleStatus: BillingLifecycleStatus | string;
   cancelAtPeriodEnd?: boolean | null;
   currentPeriodEnd?: Date | null;
+  /** Provider confirmation of a successful charge; authorisation is not enough. */
+  paymentConfirmedAt?: Date | null;
+  /** Provider grace deadline. Required while `PAST_DUE`; never assumed. */
+  pastDueEndsAt?: Date | null;
 }
 
 /**
- * Paid features require a confirmed subscription. `PAST_DUE` retains access
- * during the provider's grace period. A scheduled cancellation keeps access
- * until the paid period ends, even when the provider has already emitted
+ * Paid features require a provider-confirmed charge. `PAST_DUE` retains access
+ * only until the provider's grace deadline. A scheduled cancellation keeps
+ * access until the paid period ends, even when the provider has already emitted
  * `subscription.cancelled`.
  */
 export function billingSubscriptionHasAccess(
@@ -134,14 +140,25 @@ export function billingSubscriptionHasAccess(
     return false;
   }
 
+  const confirmed = Boolean(subscription.paymentConfirmedAt);
+
   switch (subscription.lifecycleStatus) {
+    case 'LIFETIME':
+      // Perpetual access: no renewal, period end, or cancellation applies.
+      return confirmed;
     case 'ACTIVE':
     case 'TRIALING':
+      return confirmed;
     case 'PAST_DUE':
-      return true;
+      return Boolean(
+        confirmed &&
+          subscription.pastDueEndsAt &&
+          subscription.pastDueEndsAt.getTime() > now.getTime(),
+      );
     case 'CANCELLED':
       return Boolean(
-        subscription.cancelAtPeriodEnd &&
+        confirmed &&
+          subscription.cancelAtPeriodEnd &&
           subscription.currentPeriodEnd &&
           subscription.currentPeriodEnd.getTime() > now.getTime(),
       );

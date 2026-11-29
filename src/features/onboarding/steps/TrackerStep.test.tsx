@@ -11,242 +11,186 @@ vi.mock('@/components/hooks', () => ({
 
 const verifyState = { installed: false, eventCount: 0, lastEventAt: null };
 
-function standardPreflight(overrides: Record<string, any> = {}) {
-  return {
-    reachable: true,
-    checkedUrl: 'https://acme.com/',
-    reason: 'ok',
-    csp: {
-      present: false,
-      reportOnly: false,
-      scriptBlocked: false,
-      connectBlocked: false,
-      strictDynamic: false,
-      currentHeaders: [],
-      suggestedHeaders: [],
-    },
-    host: { id: 'nextjs', label: 'Next.js', confidence: 'high' },
-    firstParty: {
-      basePath: '/_tartly',
-      scriptUrl: 'https://acme.com/_tartly/script.js',
-      installed: null,
-    },
-    recommendedMode: 'standard',
-    ...overrides,
-  };
-}
-
-const firstPartyPreflight = standardPreflight({
+const nextjsPreflight = {
+  reachable: true,
+  checkedUrl: 'https://acme.com/',
+  reason: 'ok',
   csp: {
-    present: true,
+    present: false,
     reportOnly: false,
-    scriptBlocked: true,
-    connectBlocked: true,
+    scriptBlocked: false,
+    connectBlocked: false,
     strictDynamic: false,
-    currentHeaders: ["script-src 'self'; connect-src 'self'"],
-    suggestedHeaders: ["script-src 'self' https://tartly.in; connect-src 'self' https://tartly.in"],
+    currentHeaders: [],
+    suggestedHeaders: [],
   },
-  recommendedMode: 'first-party',
-});
+  host: { id: 'nextjs', label: 'Next.js', confidence: 'high' },
+  firstParty: {
+    basePath: '/_tartly',
+    scriptUrl: 'https://acme.com/_tartly/script.js',
+    installed: null,
+  },
+  recommendedMode: 'standard',
+};
 
-let preflight = standardPreflight();
-
-beforeEach(() => {
-  preflight = standardPreflight();
-  apiGet.mockReset();
+function mockApi({
+  preflight = nextjsPreflight,
+  verify = verifyState,
+}: {
+  preflight?: unknown;
+  verify?: unknown;
+} = {}) {
   apiGet.mockImplementation((url: string) => {
-    if (url.endsWith('/onboarding/preflight')) {
+    if (String(url).endsWith('/onboarding/preflight')) {
       return Promise.resolve(preflight);
     }
 
-    return Promise.resolve(verifyState);
+    if (String(url).endsWith('/onboarding/verify')) {
+      return Promise.resolve(verify);
+    }
+
+    return Promise.resolve({});
   });
+}
+
+beforeEach(() => {
+  apiGet.mockReset();
+  mockApi();
 });
 
-function renderStep() {
+function renderStep(onContinue: () => void = () => {}) {
   return render(
-    <TrackerStep
-      website={{ id: 'website-1', domain: 'acme.com' }}
-      onContinue={() => {}}
-      onBack={() => {}}
-    />,
+    <TrackerStep website={{ id: 'website-1', domain: 'acme.com' }} onContinue={onContinue} />,
   );
 }
 
-test('renders the tracker snippet and live verification state', async () => {
+function promptText() {
+  return screen.getByLabelText('Tartly agent install prompt').textContent || '';
+}
+
+test('shows one agent prompt instead of tabs and a manual snippet', async () => {
   renderStep();
 
   expect(screen.getByRole('heading', { name: 'Install the tracker' })).toBeInTheDocument();
-  expect(screen.getByText(/data-website-id="website-1"/)).toBeInTheDocument();
-  expect(screen.getByText('Waiting for the first event')).toBeInTheDocument();
+  expect(screen.getByText('Add this prompt to your agent')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Copy agent prompt' })).toBeInTheDocument();
+  expect(screen.getByRole('link', { name: 'Read the installation guide' })).toHaveAttribute(
+    'href',
+    '/docs/install',
+  );
 
-  await waitFor(() => expect(apiGet).toHaveBeenCalledWith('/websites/website-1/onboarding/verify'));
+  for (const agent of [
+    'Codex',
+    'Claude Code',
+    'OpenCode',
+    'Cursor',
+    'Windsurf',
+    'GitHub Copilot',
+  ]) {
+    expect(screen.getByRole('img', { name: agent })).toBeInTheDocument();
+  }
+
+  expect(screen.queryByText('One prompt')).not.toBeInTheDocument();
+  expect(screen.queryByText('Any framework')).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'Script' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('tab', { name: 'npm' })).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', { name: 'Copy snippet' })).not.toBeInTheDocument();
+
+  await waitFor(() => {
+    const text = promptText();
+
+    expect(text).toContain('data-website-id="website-1"');
+    expect(text).toContain('app/%5Ftartly/[...path]/route.ts');
+    expect(text).toContain('src="/_tartly/script.js"');
+    expect(text).toContain('Content-Security-Policy');
+    expect(text).toContain('window.talivia');
+  });
 });
 
-test('auto-selects the detected framework guide', async () => {
+test('the prompt is framework-agnostic and covers the Next.js failure modes', async () => {
   renderStep();
 
-  expect(await screen.findByText(/import Script from 'next\/script'/)).toBeInTheDocument();
-  expect(screen.getByRole('tab', { name: 'Next.js', selected: true })).toBeInTheDocument();
-  expect(screen.getByText(/Detected Next\.js/)).toBeInTheDocument();
+  await waitFor(() => {
+    const text = promptText();
+
+    expect(text).toContain('Next.js Pages Router');
+    expect(text).toContain('React (Vite, CRA, or a custom SPA)');
+    expect(text).toContain('Astro');
+    expect(text).toContain('Remix / React Router 7');
+    expect(text).toContain('SvelteKit');
+    expect(text).toContain('Nuxt');
+    expect(text).toContain('Angular');
+    expect(text).toContain('Shopify');
+    expect(text).toContain('WordPress');
+    expect(text).toContain('Only the first pageview is counted');
+    expect(text).toContain('Duplicate pageviews');
+  });
 });
 
-test('offers an AI agent prompt next to the manual snippet', async () => {
+test('copies the agent prompt', async () => {
   const user = userEvent.setup();
   const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-
   renderStep();
 
-  await screen.findByText(/import Script from 'next\/script'/);
-  await user.click(screen.getByRole('button', { name: 'Use an AI agent' }));
-
-  expect(screen.getByText('AI agent prompt')).toBeInTheDocument();
-  expect(
-    screen.getByText(/Do not remove, weaken, or disable any Content-Security-Policy/),
-  ).toBeInTheDocument();
-  expect(screen.getByText(/data-website-id="website-1"/)).toBeInTheDocument();
+  await waitFor(() => expect(promptText()).toContain('app/%5Ftartly/[...path]/route.ts'));
 
   await user.click(screen.getByRole('button', { name: 'Copy agent prompt' }));
 
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('# Install Tartly analytics'));
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('app/layout.tsx'));
   expect(writeText).toHaveBeenCalledWith(expect.stringContaining('data-website-id="website-1"'));
+  expect(writeText).toHaveBeenCalledWith(
+    expect.stringContaining('app/%5Ftartly/[...path]/route.ts'),
+  );
+  expect(screen.getByText('Copied')).toBeInTheDocument();
 });
 
-test('switches framework guides and continues without a verified event', async () => {
+test('continues after the prompt is installed, even before an event', async () => {
   const user = userEvent.setup();
   const onContinue = vi.fn();
+  renderStep(onContinue);
 
-  render(
-    <TrackerStep
-      website={{ id: 'website-1', domain: 'acme.com' }}
-      onContinue={onContinue}
-      onBack={() => {}}
-    />,
-  );
+  await user.click(screen.getByRole('button', { name: /installed the script/i }));
 
-  await user.click(screen.getByRole('tab', { name: 'Next.js' }));
-  expect(screen.getByText(/import Script from 'next\/script'/)).toBeInTheDocument();
-
-  await user.click(screen.getByRole('tab', { name: 'Other / No-code' }));
-  expect(screen.getByText(/data-website-id="website-1"/)).toBeInTheDocument();
-  expect(screen.queryByText(/import Script from 'next\/script'/)).not.toBeInTheDocument();
-
-  await user.click(screen.getByRole('button', { name: 'Continue' }));
   expect(onContinue).toHaveBeenCalled();
 });
 
-test('shows the standard install and no policy jargon when no CSP blocks it', async () => {
+test('polls verification and shows a quiet waiting state', async () => {
   renderStep();
 
-  await screen.findByText('No security-policy changes needed.');
-  expect(screen.getByText(/data-website-id="website-1"/)).toBeInTheDocument();
-  expect(screen.queryByText(/data-host-url/)).not.toBeInTheDocument();
-  expect(screen.queryByText(/CSP|Content-Security-Policy/i)).not.toBeInTheDocument();
+  expect(screen.getByText(/Waiting for your first event/)).toBeInTheDocument();
+  await waitFor(() => expect(apiGet).toHaveBeenCalledWith('/websites/website-1/onboarding/verify'));
+  await waitFor(() =>
+    expect(apiGet).toHaveBeenCalledWith('/websites/website-1/onboarding/preflight'),
+  );
 });
 
-test('recommends the first-party install when the site blocks third-party scripts', async () => {
-  preflight = firstPartyPreflight;
-  renderStep();
-
-  expect(
-    await screen.findByRole('heading', { name: 'Your site blocks third-party scripts.' }),
-  ).toBeInTheDocument();
-  expect(screen.getByText(/Tartly runs from your own domain/)).toBeInTheDocument();
-  expect(screen.getByText('No security-policy changes.')).toBeInTheDocument();
-  expect(screen.getByText(/data-host-url="\/_tartly"/)).toBeInTheDocument();
-  expect(screen.getByText(/TARTLY_ORIGIN = 'https:\/\/tartly.in'/)).toBeInTheDocument();
-
-  // The detected host auto-selects the Next.js route handler.
-  expect(screen.getByText('app/%5Ftartly/[...path]/route.ts')).toBeInTheDocument();
-});
-
-test('falls back to the standard install when the site cannot be inspected', async () => {
-  preflight = standardPreflight({
-    reachable: false,
-    reason: 'unreachable',
-    host: { id: 'unknown', label: 'Unknown host', confidence: 'low' },
-  });
-  renderStep();
-
-  expect(
-    await screen.findByText(/couldn’t inspect your site\. Install normally/),
-  ).toBeInTheDocument();
-  expect(screen.getByText(/data-website-id="website-1"/)).toBeInTheDocument();
-  expect(screen.queryByText(/data-host-url/)).not.toBeInTheDocument();
-});
-
-test('shows a subtle checking state while keeping the snippet usable', async () => {
-  let resolvePreflight: (value: unknown) => void = () => {};
-  const pending = new Promise(resolve => {
-    resolvePreflight = resolve;
-  });
-
-  apiGet.mockImplementation((url: string) => {
-    if (url.endsWith('/onboarding/preflight')) {
-      return pending;
-    }
-
-    return Promise.resolve(verifyState);
+test('reports a connected tracker after the first event', async () => {
+  mockApi({
+    verify: {
+      installed: true,
+      eventCount: 3,
+      lastEventAt: '2026-11-26T00:00:00.000Z',
+    },
   });
 
   renderStep();
 
-  expect(screen.getByText('Checking your site…')).toBeInTheDocument();
-  expect(screen.getByText(/data-website-id="website-1"/)).toBeInTheDocument();
-  expect(screen.getByRole('button', { name: 'Copy snippet' })).toBeEnabled();
-
-  resolvePreflight(standardPreflight());
-  await screen.findByText('No security-policy changes needed.');
+  expect(await screen.findByText(/Ready to go/)).toBeInTheDocument();
+  expect(screen.getByText(/3 events received/)).toBeInTheDocument();
 });
 
-test('respects a manual switch to standard across a re-check', async () => {
-  preflight = firstPartyPreflight;
-  const user = userEvent.setup();
+test('falls back to the standard prompt when no host is detected', async () => {
+  mockApi({
+    preflight: {
+      ...nextjsPreflight,
+      host: { id: 'unknown', label: 'Unknown host', confidence: 'low' },
+      recommendedMode: 'standard',
+    },
+  });
+
   renderStep();
-
-  await screen.findByRole('heading', { name: 'Your site blocks third-party scripts.' });
-  expect(screen.getByText(/data-host-url="\/_tartly"/)).toBeInTheDocument();
-
-  await user.click(screen.getByRole('button', { name: 'Use the standard install instead' }));
-  expect(screen.queryByText(/data-host-url/)).not.toBeInTheDocument();
-  expect(screen.getByText(/The standard install may not send events/)).toBeInTheDocument();
-
-  const preflightCalls = apiGet.mock.calls.filter(call => String(call[0]).endsWith('/preflight'));
-  await user.click(screen.getByRole('button', { name: 'Re-check' }));
 
   await waitFor(() => {
-    const currentCalls = apiGet.mock.calls.filter(call => String(call[0]).endsWith('/preflight'));
-    expect(currentCalls.length).toBeGreaterThan(preflightCalls.length);
+    expect(screen.getByText('Add this prompt to your agent')).toBeInTheDocument();
+    expect(promptText()).toContain('src="http://localhost:3000/script.js"');
   });
-
-  expect(screen.queryByText(/data-host-url/)).not.toBeInTheDocument();
-});
-
-test('copies the proxy file, snippet, and diagnostic', async () => {
-  preflight = firstPartyPreflight;
-  const user = userEvent.setup();
-  const writeText = vi.spyOn(navigator.clipboard, 'writeText');
-  renderStep();
-
-  await screen.findByRole('heading', { name: 'Your site blocks third-party scripts.' });
-
-  await user.click(screen.getByRole('button', { name: 'Copy proxy route' }));
-  expect(writeText).toHaveBeenCalledWith(
-    expect.stringContaining("TARTLY_ORIGIN = 'https://tartly.in'"),
-  );
-
-  await user.click(screen.getByRole('button', { name: 'Copy snippet' }));
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('src="/_tartly/script.js"'));
-
-  await user.click(screen.getByRole('button', { name: 'Copy diagnostic' }));
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Website: https://acme.com'));
-  expect(writeText).toHaveBeenCalledWith(
-    expect.stringContaining('Current install mode: first-party'),
-  );
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Detected host: Next.js'));
-  expect(writeText).toHaveBeenCalledWith(expect.stringContaining('Security policy headers:'));
-  expect(writeText).toHaveBeenCalledWith(
-    expect.stringContaining("script-src 'self' https://tartly.in"),
-  );
 });

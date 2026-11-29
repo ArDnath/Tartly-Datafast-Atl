@@ -1,9 +1,9 @@
 import crypto from 'node:crypto';
+import { sanitizeAuthReturnUrl } from '@/features/auth/lib/auth-return-url';
 import { shouldUseSecureCookie } from '@/lib/auth-cookie';
 import { secret } from '@/lib/crypto';
 import { getPublicOrigin } from '@/lib/get-base-url';
 import { createSecureToken, parseSecureToken } from '@/lib/jwt';
-import { sanitizeAuthReturnUrl } from '@/features/auth/lib/auth-return-url';
 
 export const GOOGLE_OAUTH_STATE_COOKIE = 'rl_google_oauth';
 export const GOOGLE_OAUTH_STATE_TTL_SECONDS = 10 * 60;

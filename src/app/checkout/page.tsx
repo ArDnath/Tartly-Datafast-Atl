@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { CheckoutHandoff } from '@/features/billing/CheckoutHandoff';
 import {
-  parseCheckoutIntent,
   type CheckoutSearchParams,
+  parseCheckoutIntent,
 } from '@/features/billing/lib/checkout-intent';
 
 interface CheckoutPageProps {

@@ -1,10 +1,11 @@
+import { getJourney } from '@/features/analytics/server/queries/sql';
 import { canUseWebsiteFeature, canUseWorkspaceFeature } from '@/lib/feature-access';
+import { describePlansWithFeature } from '@/lib/plans';
 import { getQueryFilters, parseRequest } from '@/lib/request';
 import { forbidden, json, unauthorized } from '@/lib/response';
 import { reportResultSchema } from '@/lib/schema';
-import { getShareableWebsite } from '@/queries/prisma';
 import { canViewWebsite } from '@/permissions';
-import { getJourney } from '@/features/analytics/server/queries/sql';
+import { getShareableWebsite } from '@/queries/prisma';
 
 export async function POST(request: Request) {
   const { auth, body, error } = await parseRequest(request, reportResultSchema);
@@ -20,7 +21,7 @@ export async function POST(request: Request) {
     return unauthorized();
   }
 
-  // A share token is read-only, but the Pro entitlement still applies to the
+  // A share token is read-only, but the paid entitlement still applies to the
   // report it exposes. A signed-in member is resolved from their membership.
   const journeysAllowed = auth.shareToken
     ? await (async () => {
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
     return forbidden({
       code: 'plan_feature_required',
       feature: 'journeys',
-      message: 'Journey reports are included in the Pro plan.',
+      message: `Journey reports are included in the ${describePlansWithFeature('journeys')} plan.`,
     });
   }
 

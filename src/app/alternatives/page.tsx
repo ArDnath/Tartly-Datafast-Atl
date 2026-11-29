@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import { BRAND } from '@/lib/brand';
 import { AlternativesIndexPage } from '@/features/marketing/alternatives/AlternativesPage';
+import { BRAND } from '@/lib/brand';
 
 export const metadata: Metadata = {
   title: `Compare ${BRAND.name} with other analytics tools`,

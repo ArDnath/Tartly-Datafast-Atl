@@ -1,7 +1,7 @@
 'use client';
 import { Column, Dialog, type ModalProps } from '@talivia/react-zen';
-import { ReplayPlayback } from '@/features/analytics/workbench/replays/[replayId]/ReplayPlayback';
 import { AppModal } from '@/components/common/AppModal';
+import { ReplayPlayback } from '@/features/analytics/workbench/replays/[replayId]/ReplayPlayback';
 
 export interface ReplayModalProps extends Omit<ModalProps, 'isOpen' | 'onOpenChange'> {
   websiteId: string;

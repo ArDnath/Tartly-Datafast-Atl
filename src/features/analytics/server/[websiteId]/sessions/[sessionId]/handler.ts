@@ -1,9 +1,9 @@
 import { z } from 'zod';
+import { getWebsiteSession } from '@/features/analytics/server/queries/sql';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { timezoneParam } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
-import { getWebsiteSession } from '@/features/analytics/server/queries/sql';
 
 export async function GET(
   request: Request,

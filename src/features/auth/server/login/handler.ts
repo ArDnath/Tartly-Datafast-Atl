@@ -4,6 +4,7 @@ import { createAuthResponse, normalizeUsername } from '@/lib/auth-user';
 import { assertAppSecret } from '@/lib/crypto';
 import { isSameOriginRequest } from '@/lib/csrf';
 import { getIpAddress } from '@/lib/ip';
+import { logger } from '@/lib/logger';
 import { checkPassword, hashPassword, needsPasswordRehash } from '@/lib/password';
 import { consumeRateLimit, hashRateLimitSubject, rateLimitKey } from '@/lib/rate-limit';
 import { parseRequest } from '@/lib/request';
@@ -15,7 +16,6 @@ import {
   unauthorized,
 } from '@/lib/response';
 import { getUserByUsername, updateUser } from '@/queries/prisma';
-import { logger } from '@/lib/logger';
 
 const schema = z.object({
   username: z.string().trim().min(1).max(255).regex(/^\S+$/),

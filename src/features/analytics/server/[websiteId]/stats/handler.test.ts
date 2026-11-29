@@ -1,6 +1,4 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { parseRequest } from '@/lib/request';
-import { canViewWebsite } from '@/permissions';
 import { getHistoricalOverview } from '@/features/analytics/server/queries/historicalMetrics';
 import { getRevenueOverviewReport } from '@/features/analytics/server/queries/revenueAttribution';
 import {
@@ -8,6 +6,8 @@ import {
   getSessionStats,
   getWebsiteStats,
 } from '@/features/analytics/server/queries/sql';
+import { parseRequest } from '@/lib/request';
+import { canViewWebsite } from '@/permissions';
 import { GET } from './handler';
 
 vi.mock('@/lib/request', () => ({

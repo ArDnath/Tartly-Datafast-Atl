@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { type FormEvent, useEffect, useState } from 'react';
 import { BrandMark } from '@/components/brand/BrandMark';
 import { useApi, useModified } from '@/components/hooks';
+import { Check } from '@/components/icons';
 import { ThemeToggle } from '@/components/theme/ThemeToggle';
 import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
 import { sanitizeOnboardingNextPath } from '@/features/onboarding/lib/next-path';
@@ -16,6 +17,7 @@ import {
 import { normalizeWebsiteDomain } from '@/features/onboarding/lib/website-domain';
 import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
 import { BRAND } from '@/lib/brand';
+import { OnboardingGlobe } from './background/OnboardingGlobe';
 import { BackGlyph, Spinner } from './components/OnboardingControls';
 import styles from './Onboarding.module.css';
 import { PaymentStep } from './steps/PaymentStep';
@@ -23,6 +25,12 @@ import { TrackerStep } from './steps/TrackerStep';
 import { WebsiteStep } from './steps/WebsiteStep';
 
 type Direction = 'forward' | 'backward';
+
+const STEPPER: { id: OnboardingStep; label: string; optional?: boolean }[] = [
+  { id: 'website', label: 'Add site' },
+  { id: 'tracker', label: 'Install script' },
+  { id: 'payments', label: 'Attribute revenue', optional: true },
+];
 
 interface WorkspaceSummary {
   id: string;
@@ -265,7 +273,10 @@ export function OnboardingFlow({
     setError(null);
     setDirection(nextDirection);
     setStep(next);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo({
+      top: 0,
+      behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth',
+    });
   }
 
   async function handleWebsiteSubmit(event: FormEvent) {
@@ -384,6 +395,7 @@ export function OnboardingFlow({
   if (authLoading || !ready) {
     return (
       <main className={pageClassName} aria-label={`${BRAND.name} setup`}>
+        <OnboardingGlobe />
         <ThemeToggle floating />
         <div className={styles.loading}>
           <BrandMark size={48} />
@@ -397,6 +409,7 @@ export function OnboardingFlow({
   if (loadError) {
     return (
       <main className={pageClassName} aria-label={`${BRAND.name} setup`}>
+        <OnboardingGlobe />
         <ThemeToggle floating />
         <div className={styles.loading}>
           <BrandMark size={48} />
@@ -417,8 +430,14 @@ export function OnboardingFlow({
   const currentIndex = getStepIndex(step);
   const isFirstStep = currentIndex === 0;
 
+  // The tracker and payments steps are fixed viewport canvases: only the
+  // install prompt / form fields scroll, so the step never pushes the page
+  // into a scrollbar.
+  const flowClassName = `${pageClassName}${step === 'tracker' || step === 'payments' ? ` ${styles.viewportLocked}` : ''}`;
+
   return (
-    <main className={pageClassName} aria-label={`${BRAND.name} setup`}>
+    <main className={flowClassName} aria-label={`${BRAND.name} setup`}>
+      <OnboardingGlobe />
       <header className={styles.header}>
         <button
           type="button"
@@ -438,7 +457,36 @@ export function OnboardingFlow({
           <BackGlyph />
         </button>
         <div className={styles.headerMeta}>
-          <span className={styles.stepMeta}>{`${currentIndex + 1} of 3`}</span>
+          <ol className={styles.stepper} aria-label="Setup progress">
+            {STEPPER.map((item, index) => {
+              const done = index < currentIndex;
+              const active = index === currentIndex;
+
+              return (
+                <li
+                  key={item.id}
+                  className={`${styles.stepperItem} ${active ? styles.stepperItemActive : ''}`}
+                  aria-current={active ? 'step' : undefined}
+                >
+                  {done ? (
+                    <Check
+                      className={styles.stepperCheck}
+                      aria-hidden="true"
+                      width={13}
+                      height={13}
+                      strokeWidth={2}
+                    />
+                  ) : (
+                    <span className={styles.stepperDot} aria-hidden="true" />
+                  )}
+                  <span className={styles.stepperLabel}>
+                    {item.label}
+                    {item.optional && <span className={styles.stepperOptional}> optional</span>}
+                  </span>
+                </li>
+              );
+            })}
+          </ol>
           <ThemeToggle />
         </div>
       </header>
@@ -446,6 +494,7 @@ export function OnboardingFlow({
       <div className={styles.body}>
         <div
           key={step}
+          data-step={step}
           className={`${styles.stepPanel} ${direction === 'backward' ? styles.backward : ''}`}
         >
           {step === 'website' && (
@@ -460,11 +509,7 @@ export function OnboardingFlow({
           )}
 
           {step === 'tracker' && website && (
-            <TrackerStep
-              website={website}
-              onBack={() => go('website', 'backward')}
-              onContinue={() => go('payments')}
-            />
+            <TrackerStep website={website} onContinue={() => go('payments')} />
           )}
 
           {step === 'payments' && website && (

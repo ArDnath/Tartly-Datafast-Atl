@@ -1,33 +1,53 @@
 import { z } from 'zod';
+import {
+  findBillingProduct,
+  getBillingConfig,
+  type BillingPurchase,
+} from '@/features/billing/server/provider';
+import { mapProviderError } from '@/features/billing/server/provider-error';
+import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
 import { billingSubscriptionHasAccess } from '@/lib/billing-lifecycle';
 import { getPublicOrigin } from '@/lib/get-base-url';
-import { DEFAULT_TRAFFIC_TIER_INDEX, PLAN_IDS, TRAFFIC_TIERS } from '@/lib/plans';
+import { isAddOnId, isPlanId, planRank } from '@/lib/plans';
+import prisma from '@/lib/prisma';
 import { consumeRateLimit, rateLimitKey } from '@/lib/rate-limit';
 import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, serviceUnavailable, tooManyRequests } from '@/lib/response';
 import { requireWorkspaceAccess } from '@/lib/workspace-auth';
-import { getBillingConfig, findBillingProduct } from '@/features/billing/server/provider';
-import { getDodoBillingProvider } from '@/features/billing/server/providers/dodo';
-import { mapProviderError } from '@/features/billing/server/provider-error';
 import { recordAuditEvent } from '@/queries/prisma';
-import prisma from '@/lib/prisma';
-
-const MAX_TIER_INDEX = TRAFFIC_TIERS.length - 1;
 
 const schema = z.strictObject({
   workspaceId: z.uuid(),
-  planId: z.enum(PLAN_IDS),
-  interval: z.enum(['monthly', 'annual']).default('monthly'),
-  tierIndex: z.number().int().min(0).max(MAX_TIER_INDEX).default(DEFAULT_TRAFFIC_TIER_INDEX),
+  purchase: z.discriminatedUnion('kind', [
+    z.strictObject({ kind: z.literal('plan'), planId: z.enum(['solo', 'studio', 'agency']) }),
+    z.strictObject({
+      kind: z.literal('upgrade'),
+      fromPlanId: z.enum(['solo', 'studio', 'agency']),
+      toPlanId: z.enum(['solo', 'studio', 'agency']),
+    }),
+    z.strictObject({ kind: z.literal('addon'), addOnId: z.string().min(1) }),
+  ]),
 });
 
+function purchaseLabel(purchase: BillingPurchase): string {
+  if (purchase.kind === 'plan') {
+    return purchase.planId;
+  }
+
+  if (purchase.kind === 'upgrade') {
+    return `${purchase.fromPlanId}-to-${purchase.toPlanId}`;
+  }
+
+  return purchase.addOnId;
+}
+
 /**
- * Start a platform checkout. The redirect never activates anything: the
- * subscription becomes active only when Dodo confirms it by webhook.
+ * Start a platform checkout. The redirect never activates anything: entitlement
+ * is written only when Dodo confirms payment by signed webhook.
  *
- * The tier is part of the checkout intent because every slider position has
- * its own price. The handler refuses a tier that has no exact provider price
- * instead of silently charging the default product.
+ * Plans and tier upgrades are one-time products; add-ons are separate monthly
+ * subscriptions. A missing exact product is a hard 400, never a cheaper
+ * fallback.
  */
 export async function POST(request: Request) {
   const { auth, body, error } = await parseRequest(request, schema);
@@ -70,41 +90,95 @@ export async function POST(request: Request) {
     });
   }
 
-  const product = findBillingProduct(config, body.planId, body.interval, body.tierIndex);
+  const purchase = body.purchase as BillingPurchase;
+
+  if (
+    (purchase.kind === 'plan' && !isPlanId(purchase.planId)) ||
+    (purchase.kind === 'upgrade' &&
+      (!isPlanId(purchase.fromPlanId) || !isPlanId(purchase.toPlanId))) ||
+    (purchase.kind === 'addon' && !isAddOnId(purchase.addOnId))
+  ) {
+    return badRequest({
+      code: 'billing-purchase-invalid',
+      message: 'That purchase is not available.',
+    });
+  }
+
+  const product = findBillingProduct(config, purchase);
 
   if (!product) {
     return badRequest({
       code: 'billing-price-unavailable',
-      message:
-        body.interval === 'annual'
-          ? `No annual price is configured for the ${body.planId} plan at this traffic tier.`
-          : `No ${body.planId} price is configured for this traffic tier yet.`,
+      message: `No provider price is configured for ${purchaseLabel(purchase)}.`,
     });
   }
 
-  const existing = await prisma.client.platformSubscription.findUnique({
-    where: { workspaceId: body.workspaceId },
-    select: {
-      lifecycleStatus: true,
-      cancelAtPeriodEnd: true,
-      currentPeriodEnd: true,
-      providerSubscriptionId: true,
-    },
-  });
+  const [existing, activeAddOn] = await Promise.all([
+    prisma.client.platformSubscription.findUnique({
+      where: { workspaceId: body.workspaceId },
+      select: {
+        lifecycleStatus: true,
+        planId: true,
+        paymentConfirmedAt: true,
+      },
+    }),
+    purchase.kind === 'addon'
+      ? prisma.client.workspaceAddOn.findUnique({
+          where: {
+            workspaceId_addOnId: { workspaceId: body.workspaceId, addOnId: purchase.addOnId },
+          },
+          select: { status: true },
+        })
+      : Promise.resolve(null),
+  ]);
 
-  if (
-    existing &&
-    billingSubscriptionHasAccess({
-      lifecycleStatus: existing.lifecycleStatus,
-      cancelAtPeriodEnd: existing.cancelAtPeriodEnd,
-      currentPeriodEnd: existing.currentPeriodEnd,
-    })
-  ) {
+  const paid = existing
+    ? billingSubscriptionHasAccess({
+        lifecycleStatus: existing.lifecycleStatus,
+        paymentConfirmedAt: existing.paymentConfirmedAt,
+      })
+    : false;
+
+  if (purchase.kind === 'plan' && paid) {
     return badRequest({
       code: 'subscription-exists',
-      message:
-        'This workspace already has a subscription. Use the plan change or billing portal action.',
+      message: 'This workspace already owns a lifetime plan. Use a tier upgrade instead.',
     });
+  }
+
+  if (purchase.kind === 'upgrade') {
+    if (!paid || !isPlanId(existing?.planId)) {
+      return badRequest({
+        code: 'subscription-missing',
+        message: 'A confirmed lifetime plan is required before upgrading.',
+      });
+    }
+
+    if (
+      existing.planId !== purchase.fromPlanId ||
+      planRank(purchase.toPlanId) <= planRank(purchase.fromPlanId)
+    ) {
+      return badRequest({
+        code: 'upgrade-invalid',
+        message: 'Only a paid upgrade to a higher lifetime tier is allowed.',
+      });
+    }
+  }
+
+  if (purchase.kind === 'addon') {
+    if (!paid) {
+      return badRequest({
+        code: 'subscription-missing',
+        message: 'A confirmed lifetime plan is required before buying an add-on.',
+      });
+    }
+
+    if (activeAddOn?.status === 'active') {
+      return badRequest({
+        code: 'addon-already-active',
+        message: 'This capacity add-on is already active on the workspace.',
+      });
+    }
   }
 
   const user = await prisma.client.user.findUnique({
@@ -126,21 +200,20 @@ export async function POST(request: Request) {
 
   const origin = getPublicOrigin(request);
   const provider = getDodoBillingProvider(config);
+  const destination = encodeURIComponent('/app/settings/billing');
 
   try {
     const session = await provider.createCheckout({
       workspaceId: body.workspaceId,
-      planId: body.planId,
-      interval: body.interval,
-      tierIndex: body.tierIndex,
+      purchase,
       productId: product.productId,
       customer: {
         providerCustomerId: customer?.providerCustomerId,
         email: user.username,
         name: user.displayName,
       },
-      successUrl: `${origin}/app?checkout=success`,
-      cancelUrl: `${origin}/app?checkout=cancelled`,
+      successUrl: `${origin}/app?checkout=success&returnUrl=${destination}`,
+      cancelUrl: `${origin}/app?checkout=cancelled&returnUrl=${destination}`,
     });
 
     await recordAuditEvent({
@@ -150,9 +223,8 @@ export async function POST(request: Request) {
       resourceType: 'workspace',
       resourceId: body.workspaceId,
       metadata: {
-        planId: body.planId,
-        interval: body.interval,
-        tierIndex: body.tierIndex,
+        purchaseKind: purchase.kind,
+        purchase: purchaseLabel(purchase),
         provider: 'dodo',
       },
     });
@@ -164,9 +236,8 @@ export async function POST(request: Request) {
       event: 'billing.checkout.failed',
       fields: {
         workspaceId: body.workspaceId,
-        planId: body.planId,
-        interval: body.interval,
-        tierIndex: body.tierIndex,
+        purchaseKind: purchase.kind,
+        purchase: purchaseLabel(purchase),
       },
     });
   }

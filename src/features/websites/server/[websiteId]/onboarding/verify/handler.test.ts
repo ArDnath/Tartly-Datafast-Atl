@@ -1,5 +1,4 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { getWorkspaceEntitlements } from '@/lib/entitlements';
 import { parseRequest } from '@/lib/request';
 import { requireWebsiteAccess } from '@/lib/workspace-auth';
 import { GET } from './handler';
@@ -10,10 +9,6 @@ vi.mock('@/lib/request', () => ({
 
 vi.mock('@/lib/workspace-auth', () => ({
   requireWebsiteAccess: vi.fn(),
-}));
-
-vi.mock('@/lib/entitlements', () => ({
-  getWorkspaceEntitlements: vi.fn(),
 }));
 
 vi.mock('@/lib/prisma', () => ({
@@ -48,22 +43,12 @@ async function call() {
   return { response, body: await response.json() };
 }
 
-test('an unpaid workspace is told that events start after checkout', async () => {
-  vi.mocked(getWorkspaceEntitlements).mockResolvedValue({ active: false } as any);
-
-  const { body } = await call();
-
-  expect(body.installed).toBe(false);
-  expect(body.requiresPayment).toBe(true);
-});
-
-test('a paid workspace reports the real event-store state', async () => {
-  vi.mocked(getWorkspaceEntitlements).mockResolvedValue({ active: true } as any);
+test('reports the real event-store state', async () => {
   client.websiteEvent.count.mockResolvedValue(3);
 
   const { body } = await call();
 
   expect(body.installed).toBe(true);
   expect(body.eventCount).toBe(3);
-  expect(body.requiresPayment).toBe(false);
+  expect(body.lastEventAt).toBeNull();
 });

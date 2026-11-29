@@ -1,15 +1,10 @@
-import type { BillingInterval } from '@/lib/billing-lifecycle';
-import {
-  clampTrafficTierIndex,
-  DEFAULT_TRAFFIC_TIER_INDEX,
-  isPlanId,
-  type PlanId,
-} from '@/lib/plans';
+import type { BillingPurchase } from '@/features/billing/lib/access';
+import { getAddOnOrNull, getPlanOrNull, isPlanId, type PlanId, planRank } from '@/lib/plans';
 
 export interface CheckoutIntent {
   planId: PlanId;
-  interval: BillingInterval;
-  tierIndex: number;
+  /** Present only for upgrade/add-on descriptors; plan intents stay minimal. */
+  purchase?: Extract<BillingPurchase, { kind: 'upgrade' | 'addon' }>;
 }
 
 export type CheckoutSearchParams = Record<string, string | string[] | undefined>;
@@ -19,31 +14,51 @@ function first(value: string | string[] | undefined): string | undefined {
 }
 
 /**
- * Validate the pricing-card handoff. The query string is not an authorization
+ * Validate the checkout handoff. The query string is not an authorization
  * boundary — checkout re-checks workspace ownership — but it must never make
- * the UI display a plan or tier the app cannot resolve.
+ * the UI display a purchase the app cannot resolve. Lifetime plans have no
+ * interval or traffic tier.
  */
 export function parseCheckoutIntent(params: CheckoutSearchParams = {}): CheckoutIntent {
-  const planValue = first(params.plan);
-  const intervalValue = first(params.interval);
-  const tierValue = first(params.tier);
+  const kind = first(params.kind);
+  const addOnId = getAddOnOrNull(first(params.addOnId) ?? first(params.addon));
+  const from = getPlanOrNull(first(params.fromPlanId));
+  const to = getPlanOrNull(first(params.toPlanId) ?? first(params.planId) ?? first(params.plan));
+  const planValue = first(params.planId) ?? first(params.plan);
 
-  return {
-    planId: isPlanId(planValue) ? planValue : 'starter',
-    interval: intervalValue === 'annual' ? 'annual' : 'monthly',
-    tierIndex:
-      tierValue === undefined || tierValue === ''
-        ? DEFAULT_TRAFFIC_TIER_INDEX
-        : clampTrafficTierIndex(Number(tierValue)),
-  };
+  if (kind === 'addon' && addOnId) {
+    return { planId: 'solo', purchase: { kind: 'addon', addOnId: addOnId.id } };
+  }
+
+  if (kind === 'upgrade' && from && to && planRank(to.id) > planRank(from.id)) {
+    return {
+      planId: to.id,
+      purchase: { kind: 'upgrade', fromPlanId: from.id, toPlanId: to.id },
+    };
+  }
+
+  return { planId: isPlanId(planValue) ? planValue : 'solo' };
 }
 
 export function buildCheckoutPath(intent: CheckoutIntent): string {
-  const params = new URLSearchParams({
-    plan: intent.planId,
-    interval: intent.interval,
-    tier: String(intent.tierIndex),
-  });
+  const purchase = intent.purchase;
 
-  return `/checkout?${params.toString()}`;
+  if (purchase?.kind === 'addon') {
+    const params = new URLSearchParams({ kind: 'addon', addOnId: purchase.addOnId });
+
+    return `/checkout?${params.toString()}`;
+  }
+
+  if (purchase?.kind === 'upgrade') {
+    const params = new URLSearchParams({
+      kind: 'upgrade',
+      fromPlanId: purchase.fromPlanId,
+      toPlanId: purchase.toPlanId,
+      plan: purchase.toPlanId,
+    });
+
+    return `/checkout?${params.toString()}`;
+  }
+
+  return `/checkout?${new URLSearchParams({ plan: intent.planId }).toString()}`;
 }

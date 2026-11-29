@@ -1,3 +1,5 @@
+@layer ui-sdk;
+
 :root {
   --font-family:
     var(--font-inter), Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont,
@@ -194,6 +196,9 @@ body::after {
 /* The signed-in product is a quiet, flat room: no dot field, no coloured
    glow. Data is the only texture on the page. */
 .talivia-app-shell {
+  --accent-text: var(--text-soft);
+  --accent-text-strong: var(--text-primary);
+  --focus-ring-color: var(--text-muted);
   background-color: var(--talivia-app-background);
   background-image: none;
 }
@@ -372,37 +377,6 @@ body:has(.talivia-app-shell)::after {
   min-height: 48px;
 }
 
-/* The single quiet exit, fixed away from the working area. */
-.app-upgrade {
-  display: inline-flex;
-  align-items: center;
-  height: 30px;
-  padding: 0 11px;
-  border: 1px solid color-mix(in srgb, var(--accent-text) 34%, transparent);
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--accent-text) 7%, transparent);
-  color: var(--accent-text);
-  font-size: 11px;
-  font-weight: 650;
-  letter-spacing: 0.01em;
-  text-decoration: none;
-  transition:
-    background-color 150ms ease,
-    border-color 150ms ease;
-}
-
-@media (hover: hover) {
-  .app-upgrade:hover {
-    border-color: color-mix(in srgb, var(--accent-text) 60%, transparent);
-    background: color-mix(in srgb, var(--accent-text) 13%, transparent);
-  }
-}
-
-.app-upgrade:focus-visible {
-  outline: 2px solid var(--focus-ring-color);
-  outline-offset: 2px;
-}
-
 .app-user-avatar {
   display: inline-flex;
   width: 24px;
@@ -428,7 +402,39 @@ body:has(.talivia-app-shell)::after {
   white-space: nowrap;
 }
 
-.app-logout {
+.app-nav-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--talivia-card-border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition:
+    background-color 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+@media (hover: hover) {
+  .app-nav-action:hover {
+    border-color: var(--border-strong);
+    background: var(--surface-hover);
+    color: var(--text-primary);
+  }
+}
+
+.app-nav-action:focus-visible {
+  outline: 2px solid var(--focus-ring-color);
+  outline-offset: 2px;
+}
+
+.app-upgrade {
   position: fixed;
   bottom: 18px;
   left: 18px;
@@ -441,9 +447,9 @@ body:has(.talivia-app-shell)::after {
   border: 1px solid var(--talivia-card-border);
   border-radius: 10px;
   background: var(--talivia-card-background);
-  color: var(--text-muted);
+  color: var(--accent-text);
   font-size: 12px;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   transition:
     background-color 150ms ease,
@@ -452,26 +458,25 @@ body:has(.talivia-app-shell)::after {
 }
 
 @media (hover: hover) {
-  .app-logout:hover {
+  .app-upgrade:hover {
     border-color: var(--border-strong);
     background: var(--surface-hover);
-    color: var(--text-primary);
   }
 }
 
-.app-logout:focus-visible {
+.app-upgrade:focus-visible {
   outline: 2px solid var(--focus-ring-color);
   outline-offset: 2px;
 }
 
 @media (max-width: 640px) {
-  .app-logout {
+  .app-upgrade {
     width: 36px;
     padding: 0;
     justify-content: center;
   }
 
-  .app-logout-label {
+  .app-upgrade-label {
     display: none;
   }
 }
@@ -480,12 +485,8 @@ body:has(.talivia-app-shell)::after {
   background-color: var(--talivia-app-background) !important;
   background-image:
     radial-gradient(760px 460px at 50% -10%, var(--rl-app-glow), transparent 70%),
-    radial-gradient(980px 560px at 50% 112%, var(--rl-app-glow-cool), transparent 66%),
-    radial-gradient(circle, var(--rl-app-dot) 0.6px, transparent 1.2px);
-  background-size:
-    auto,
-    auto,
-    var(--rl-app-dot-size) var(--rl-app-dot-size);
+    radial-gradient(980px 560px at 50% 112%, var(--rl-app-glow-cool), transparent 66%);
+  background-size: auto, auto;
 }
 
 /* Shared card sheen: one soft top light, never a coloured glow. */
@@ -895,8 +896,47 @@ body:has(.talivia-app-shell)::after {
   color: var(--text-primary);
 }
 
-.talivia-auth-centered {
+.talivia-auth-split {
+  display: flex;
+  flex-direction: row;
+  align-items: stretch;
+}
+
+.talivia-auth-visual {
+  flex: 1 1 50%;
+  min-width: 0;
+  padding: 24px;
+}
+
+.talivia-auth-visual-image {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px;
+  object-fit: cover;
+  object-position: center;
+}
+
+.talivia-auth-split-panel {
+  flex: 1 1 50%;
+  min-width: 0;
   padding: 32px 20px;
+}
+
+@media (max-width: 900px) {
+  .talivia-auth-split {
+    flex-direction: column;
+  }
+
+  .talivia-auth-visual {
+    flex: 0 0 32vh;
+    padding: 16px;
+  }
+
+  .talivia-auth-split-panel {
+    flex: 1 1 auto;
+  }
 }
 
 .talivia-auth-form {
@@ -906,6 +946,16 @@ body:has(.talivia-app-shell)::after {
 .talivia-auth-panel {
   width: min(400px, calc(100vw - 40px));
   text-align: center;
+}
+
+/* The sign-in copy floats directly on the split-canvas background, with no
+   bordered card surface behind it. */
+.talivia-auth-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 18px;
+  width: 100%;
 }
 
 .talivia-auth-lockup {
@@ -1412,7 +1462,7 @@ button.breakdown-sort-button[data-pressed] {
 }
 
 .talivia-app-shell button.payment-provider-option[data-selected="true"] {
-  border-color: rgba(242, 180, 203, 0.62) !important;
+  border-color: var(--border-strong) !important;
   background: var(--talivia-app-background) !important;
 }
 
@@ -1812,10 +1862,10 @@ button.breakdown-sort-button[data-pressed] {
   background: var(--surface-hover) !important;
 }
 
-[role="option"][data-selected],
-[role="menuitemradio"][data-selected] {
-  background: rgba(242, 180, 203, 0.14) !important;
-  color: var(--accent-text);
+.talivia-app-shell [role="option"][data-selected],
+.talivia-app-shell [role="menuitemradio"][data-selected] {
+  background: var(--surface-subtle-hover) !important;
+  color: var(--text-primary);
 }
 
 .talivia-popover > div {
@@ -1855,10 +1905,10 @@ button.breakdown-sort-button[data-pressed] {
   background: var(--surface-hover) !important;
 }
 
-.talivia-popover [role="option"][data-selected],
-.talivia-popover [role="menuitemradio"][data-selected] {
-  background: rgba(242, 180, 203, 0.14) !important;
-  color: var(--accent-text);
+.talivia-app-shell .talivia-popover [role="option"][data-selected],
+.talivia-app-shell .talivia-popover [role="menuitemradio"][data-selected] {
+  background: var(--surface-subtle-hover) !important;
+  color: var(--text-primary);
 }
 
 .talivia-popover [role="separator"] {
@@ -1958,9 +2008,9 @@ button.breakdown-sort-button[data-pressed] {
   color: var(--text-primary);
 }
 
-.talivia-nav-menu-item[data-selected] {
-  background: rgba(242, 180, 203, 0.14) !important;
-  color: var(--accent-text);
+.talivia-app-shell .talivia-nav-menu-item[data-selected] {
+  background: var(--surface-subtle-hover) !important;
+  color: var(--text-primary);
 }
 
 .talivia-expanded-toolbar {
@@ -2229,24 +2279,24 @@ button.breakdown-sort-button[data-pressed] {
   background: var(--surface-subtle);
 }
 
-.talivia-session-activity-day[data-level="1"] {
-  border-color: rgba(242, 180, 203, 0.22);
-  background: rgba(242, 180, 203, 0.18);
+.talivia-app-shell .talivia-session-activity-day[data-level="1"] {
+  border-color: var(--border-muted);
+  background: color-mix(in srgb, var(--text-muted) 18%, var(--surface-subtle));
 }
 
-.talivia-session-activity-day[data-level="2"] {
-  border-color: rgba(242, 180, 203, 0.32);
-  background: rgba(242, 180, 203, 0.32);
+.talivia-app-shell .talivia-session-activity-day[data-level="2"] {
+  border-color: var(--border-muted);
+  background: color-mix(in srgb, var(--text-muted) 38%, var(--surface-subtle));
 }
 
-.talivia-session-activity-day[data-level="3"] {
-  border-color: rgba(242, 180, 203, 0.48);
-  background: rgba(242, 180, 203, 0.52);
+.talivia-app-shell .talivia-session-activity-day[data-level="3"] {
+  border-color: var(--border-strong);
+  background: color-mix(in srgb, var(--text-soft) 62%, var(--surface-subtle));
 }
 
-.talivia-session-activity-day[data-level="4"] {
-  border-color: var(--focus-ring-color);
-  background: var(--accent-text);
+.talivia-app-shell .talivia-session-activity-day[data-level="4"] {
+  border-color: var(--text-soft);
+  background: var(--text-soft);
 }
 
 .talivia-session-activity-day-empty {
@@ -3457,10 +3507,10 @@ select:-webkit-autofill:focus {
   color: var(--text-primary);
 }
 
-.website-section-nav-link[data-selected] {
-  border-color: rgba(242, 180, 203, 0.22);
-  background: rgba(242, 180, 203, 0.1);
-  color: var(--accent-text);
+.talivia-app-shell .website-section-nav-link[data-selected] {
+  border-color: var(--border-strong);
+  background: var(--surface-subtle-hover);
+  color: var(--text-primary);
 }
 
 .website-section-nav-link:focus-visible {
@@ -3494,10 +3544,10 @@ select:-webkit-autofill:focus {
   white-space: nowrap;
 }
 
-.website-section-tab[data-selected] {
-  border-color: rgba(242, 180, 203, 0.22);
-  background: rgba(242, 180, 203, 0.1);
-  color: var(--accent-text);
+.talivia-app-shell .website-section-tab[data-selected] {
+  border-color: var(--border-strong);
+  background: var(--surface-subtle-hover);
+  color: var(--text-primary);
 }
 
 @media (max-width: 1023px) {

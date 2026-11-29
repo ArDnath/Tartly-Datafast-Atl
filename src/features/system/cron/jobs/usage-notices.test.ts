@@ -14,6 +14,18 @@ function createClient(periods: any[]) {
   };
 }
 
+function confirmedSubscription(overrides: Record<string, unknown> = {}) {
+  return {
+    planId: 'solo',
+    lifecycleStatus: 'LIFETIME',
+    cancelAtPeriodEnd: false,
+    currentPeriodEnd: PERIOD_END,
+    paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+    pastDueEndsAt: null,
+    ...overrides,
+  };
+}
+
 function period(overrides: Record<string, unknown> = {}) {
   return {
     workspaceId: 'workspace-1',
@@ -24,9 +36,10 @@ function period(overrides: Record<string, unknown> = {}) {
     limitNotifiedAt: null,
     workspace: {
       name: 'Acme',
-      planId: 'starter',
-      subscriptionStatus: 'active',
-      platformSubscription: null,
+      planId: 'solo',
+      subscriptionStatus: 'incomplete',
+      platformSubscription: confirmedSubscription(),
+      addOns: [],
       owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
     },
     ...overrides,
@@ -89,9 +102,10 @@ describe('usage notices job', () => {
       period({
         workspace: {
           name: 'Suspended',
-          planId: 'starter',
-          subscriptionStatus: 'active',
-          platformSubscription: null,
+          planId: 'solo',
+          subscriptionStatus: 'incomplete',
+          platformSubscription: confirmedSubscription(),
+          addOns: [],
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
         },
       }),
@@ -99,9 +113,10 @@ describe('usage notices job', () => {
         workspaceId: 'workspace-2',
         workspace: {
           name: 'Owner suspended',
-          planId: 'starter',
-          subscriptionStatus: 'active',
+          planId: 'solo',
+          subscriptionStatus: 'incomplete',
           platformSubscription: null,
+          addOns: [],
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: new Date() },
         },
       }),
@@ -113,6 +128,30 @@ describe('usage notices job', () => {
     // The job query filters workspace suspension in SQL; the owner check is in code.
     expect(send).toHaveBeenCalledTimes(1);
     expect(result.scanned).toBe(2);
+  });
+
+  test('skips an authorised subscription with no confirmed payment', async () => {
+    const client = createClient([
+      period({
+        workspace: {
+          name: 'Unconfirmed',
+          planId: 'solo',
+          subscriptionStatus: 'active',
+          platformSubscription: confirmedSubscription({
+            lifecycleStatus: 'INCOMPLETE',
+            paymentConfirmedAt: null,
+          }),
+          addOns: [],
+          owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
+        },
+      }),
+    ]);
+    const send = vi.fn(async (_message: any) => {});
+
+    const result = await runUsageNoticeJob({ ...options, client, send });
+
+    expect(send).not.toHaveBeenCalled();
+    expect(result.sent).toBe(0);
   });
 
   test('leaves the timestamp unset when the email provider fails', async () => {
@@ -128,21 +167,17 @@ describe('usage notices job', () => {
     expect(result.results[0].error).toContain('provider down');
   });
 
-  test('uses the purchased traffic tier, not the base plan allowance', async () => {
+  test('uses active add-on capacity instead of the base plan allowance', async () => {
     const client = createClient([
       period({
-        eventsCount: 80_000,
+        eventsCount: 280_000,
         workspace: {
           name: 'Acme',
-          planId: 'pro',
-          subscriptionStatus: 'active',
-          platformSubscription: {
-            planId: 'pro',
-            trafficTierIndex: 0,
-            lifecycleStatus: 'ACTIVE',
-            cancelAtPeriodEnd: false,
-            currentPeriodEnd: new Date('2026-12-08T00:00:00.000Z'),
-          },
+          planId: 'solo',
+          subscriptionStatus: 'incomplete',
+          platformSubscription: confirmedSubscription({ planId: 'solo' }),
+          // Solo 100k + one +250k events add-on = 350k.
+          addOns: [{ addOnId: 'events_250k' }],
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
         },
       }),
@@ -153,25 +188,22 @@ describe('usage notices job', () => {
 
     expect(send.mock.calls[0][0]).toMatchObject({
       level: 'warning',
-      used: 80_000,
-      limit: 100_000,
+      used: 280_000,
+      limit: 350_000,
     });
   });
 
-  test('uses the provider plan when platform billing is active', async () => {
+  test('uses the provider plan when a lifetime purchase is confirmed', async () => {
     const client = createClient([
       period({
         eventsCount: 800_000,
         workspace: {
           name: 'Acme',
-          planId: 'starter',
+          planId: 'solo',
           subscriptionStatus: 'incomplete',
-          platformSubscription: {
-            planId: 'pro',
-            lifecycleStatus: 'ACTIVE',
-            cancelAtPeriodEnd: false,
-            currentPeriodEnd: new Date('2026-12-15T00:00:00.000Z'),
-          },
+          platformSubscription: confirmedSubscription({ planId: 'agency' }),
+          // Agency 500k + one +500k events add-on = 1M.
+          addOns: [{ addOnId: 'events_500k' }],
           owner: { username: 'owner@example.com', deletedAt: null, suspendedAt: null },
         },
       }),

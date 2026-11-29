@@ -3,6 +3,7 @@
 import { Fragment } from 'react';
 import { BRAND } from '@/lib/brand';
 import { Reveal } from '../motion/Reveal';
+import { ScrollFloat } from '../motion/ScrollFloat';
 import { CodeCard } from '../process/CodeCard';
 import { ProcessArrow } from '../process/ProcessArrow';
 import { ProcessCard } from '../process/ProcessCard';
@@ -69,16 +70,19 @@ export function BuildProcess() {
           <Reveal>
             <p className="lp-eyebrow">How it works</p>
           </Reveal>
-          <Reveal delay={80}>
-            <h2 className="lp-display mt-4 max-w-3xl text-3xl text-balance sm:text-4xl md:text-5xl">
-              FROM ONE SCRIPT TAG TO REVENUE IN 3 STEPS
-            </h2>
-          </Reveal>
-          <Reveal delay={200}>
-            <p className="mt-5 max-w-2xl text-pretty text-[15px] leading-relaxed text-lp-fg-muted">
-              One script, your payments, and a revenue view that tells you what to fix next.
-            </p>
-          </Reveal>
+          <ScrollFloat
+            as="h2"
+            containerClassName="lp-display mt-4 max-w-3xl text-3xl text-balance sm:text-4xl md:text-5xl"
+          >
+            FROM ONE SCRIPT TAG TO REVENUE IN 3 STEPS
+          </ScrollFloat>
+          <ScrollFloat
+            as="p"
+            splitBy="words"
+            containerClassName="mt-5 max-w-2xl text-pretty text-[15px] leading-relaxed text-lp-fg-muted"
+          >
+            One script, your payments, and a revenue view that tells you what to fix next.
+          </ScrollFloat>
         </div>
 
         <div className="mt-12 flex flex-col items-center justify-center gap-6 md:mt-16 lg:flex-row lg:items-stretch">

@@ -1,8 +1,8 @@
 import { z } from 'zod';
+import { getWorkspaceBillingState } from '@/features/billing/server/service';
 import { parseRequest } from '@/lib/request';
 import { json, notFound } from '@/lib/response';
 import { requireWorkspaceAccess } from '@/lib/workspace-auth';
-import { getWorkspaceBillingState } from '@/features/billing/server/service';
 
 const schema = z.object({
   workspaceId: z.uuid(),

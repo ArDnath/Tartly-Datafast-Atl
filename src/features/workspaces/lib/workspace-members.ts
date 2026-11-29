@@ -1,10 +1,10 @@
-import type { Auth } from '@/lib/types';
 import prisma from '@/lib/prisma';
+import type { Auth } from '@/lib/types';
 import {
   hasMinimumRole,
+  isWorkspaceRole,
   requireWorkspaceAccess,
   type WorkspaceRole,
-  isWorkspaceRole,
 } from '@/lib/workspace-auth';
 
 export class MemberError extends Error {

@@ -1,8 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { getBearerToken } from '@/lib/auth';
 import { hash, secret } from '@/lib/crypto';
-import { getWorkspaceMembership } from '@/lib/workspace-auth';
 import prisma from '@/lib/prisma';
+import { getWorkspaceMembership } from '@/lib/workspace-auth';
 
 export function createApiKeyToken() {
   const token = randomBytes(24).toString('base64url');

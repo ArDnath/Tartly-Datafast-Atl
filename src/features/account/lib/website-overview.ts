@@ -1,10 +1,10 @@
-import { DEFAULT_CURRENCY, EVENT_TYPE } from '@/lib/constants';
 import {
   classifyRevenueChannel,
-  REVENUE_CHANNELS,
   REVENUE_CHANNEL_LABELS,
+  REVENUE_CHANNELS,
   type RevenueChannel,
 } from '@/features/analytics/lib/dashboard-breakdown';
+import { DEFAULT_CURRENCY, EVENT_TYPE } from '@/lib/constants';
 
 export const WEBSITE_OVERVIEW_EXCLUDED_EVENT_TYPES = [
   EVENT_TYPE.customEvent,

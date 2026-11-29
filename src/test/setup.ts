@@ -56,6 +56,22 @@ class IntersectionObserverMock implements IntersectionObserver {
 window.ResizeObserver = ResizeObserver;
 window.IntersectionObserver = IntersectionObserverMock;
 
+// @ui-sdk/react uses browser APIs that jsdom only partially implements.
+HTMLElement.prototype.showPopover = () => {};
+HTMLElement.prototype.hidePopover = () => {};
+Element.prototype.getAnimations = () => [];
+Element.prototype.scrollIntoView = () => {};
+Element.prototype.checkVisibility = () => true;
+Element.prototype.getClientRects = () => [] as unknown as DOMRectList;
+document.elementFromPoint = () => null;
+document.elementsFromPoint = () => [];
+globalThis.ResizeObserver ??= window.ResizeObserver;
+document.head.append(
+  Object.assign(document.createElement('style'), {
+    textContent: '[popover] { display: block !important }',
+  }),
+);
+
 afterEach(() => {
   cleanup();
   resetTestNavigation();

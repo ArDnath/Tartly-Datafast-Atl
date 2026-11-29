@@ -7,6 +7,10 @@
   `docs/architecture/HARVEST_*.md`, and direct source inspection.
 - **Rule:** one best approach per subsystem. This is not a merge of references.
 
+> Historical snapshot from 2026-11-15. The plan names and prices in section 1
+> are retired. Current commercial facts come from `src/lib/plans.ts` and
+> `docs/PRICING_ECONOMICS.md`.
+
 ## 1. What the product is
 
 A hosted, multi-tenant, revenue-first web analytics SaaS: cookieless page and

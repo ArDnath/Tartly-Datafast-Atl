@@ -1,9 +1,9 @@
 import { z } from 'zod';
 import { legacyFeatureDisabled } from '@/features/legacy/lib/legacy-features';
+import { canViewLink } from '@/features/legacy/lib/permissions';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { filterParams, pagingParams } from '@/lib/schema';
-import { canViewLink } from '@/features/legacy/lib/permissions';
 import { getSharesByEntityId } from '@/queries/prisma';
 
 export async function GET(request: Request, { params }: { params: Promise<{ linkId: string }> }) {

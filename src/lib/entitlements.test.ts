@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { SETUP_MEMBERS, SETUP_WEBSITES } from '@/lib/plans';
+import { getPlan, SETUP_MEMBERS, SETUP_WEBSITES } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import {
   entitlementsHaveFeature,
@@ -33,38 +33,51 @@ test('a suspended workspace has no entitlements', async () => {
   );
 });
 
-test('an active platform subscription is paid and is not a setup allowance', async () => {
+test('a confirmed lifetime subscription is paid and includes active add-ons', async () => {
   vi.mocked(prisma.client.workspace.findFirst as any).mockResolvedValue({
     id: 'workspace-1',
-    planId: 'starter',
-    subscriptionStatus: 'incomplete',
+    planId: 'solo',
+    subscriptionStatus: 'INCOMPLETE',
     platformSubscription: {
-      planId: 'pro',
-      trafficTierIndex: 6,
-      lifecycleStatus: 'ACTIVE',
+      planId: 'studio',
+      lifecycleStatus: 'LIFETIME',
       cancelAtPeriodEnd: false,
-      currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
+      currentPeriodEnd: null,
+      paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+      pastDueEndsAt: null,
     },
+    addOns: [{ addOnId: 'events_250k' }],
   } as any);
 
   const entitlements = await getWorkspaceEntitlements('workspace-1');
 
   expect(entitlements).toMatchObject({
     workspaceId: 'workspace-1',
-    planId: 'pro',
-    trafficTierIndex: 6,
+    planId: 'studio',
+    addOnIds: ['events_250k'],
+    subscriptionStatus: 'LIFETIME',
     active: true,
     setup: false,
   });
-  expect(entitlements?.plan?.eventsPerMonth).toBe(10_000_000);
+  // Studio's 250k allowance plus the purchased +250k events add-on.
+  expect(entitlements?.plan?.eventsPerMonth).toBe(500_000);
+  expect(entitlementsHaveFeature(entitlements, 'session_replay')).toBe(true);
 });
 
-test('an unpaid workspace gets onboarding setup allowances but no paid access', async () => {
+test('an authorised but unconfirmed subscription has no paid access', async () => {
   vi.mocked(prisma.client.workspace.findFirst as any).mockResolvedValue({
     id: 'workspace-1',
-    planId: 'starter',
-    subscriptionStatus: 'incomplete',
-    platformSubscription: null,
+    planId: 'solo',
+    subscriptionStatus: 'active',
+    platformSubscription: {
+      planId: 'solo',
+      lifecycleStatus: 'INCOMPLETE',
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      paymentConfirmedAt: null,
+      pastDueEndsAt: null,
+    },
+    addOns: [],
   } as any);
 
   const entitlements = await getWorkspaceEntitlements('workspace-1');
@@ -72,28 +85,48 @@ test('an unpaid workspace gets onboarding setup allowances but no paid access', 
   expect(entitlements).toMatchObject({
     active: false,
     setup: true,
+    subscriptionStatus: 'INCOMPLETE',
+    addOnIds: [],
   });
+});
+
+test('an unpaid workspace gets onboarding allowances and ignores add-ons', async () => {
+  vi.mocked(prisma.client.workspace.findFirst as any).mockResolvedValue({
+    id: 'workspace-1',
+    planId: 'solo',
+    subscriptionStatus: 'incomplete',
+    platformSubscription: null,
+    addOns: [{ addOnId: 'events_1m' }],
+  } as any);
+
+  const entitlements = await getWorkspaceEntitlements('workspace-1');
+
+  expect(entitlements).toMatchObject({ active: false, setup: true, addOnIds: [] });
+  expect(entitlements?.plan?.eventsPerMonth).toBe(getPlan('solo').eventsPerMonth);
   expect(getWebsiteLimit(entitlements)).toBe(SETUP_WEBSITES);
   expect(getMemberLimit(entitlements)).toBe(SETUP_MEMBERS);
   expect(entitlementsHaveFeature(entitlements, 'revenue_attribution')).toBe(false);
 });
 
-test('a trialing legacy subscription still counts as paid access', async () => {
+test('a confirmed lifetime subscription overrides the workspace plan mirror', async () => {
   vi.mocked(prisma.client.workspace.findFirst as any).mockResolvedValue({
     id: 'workspace-1',
-    planId: 'starter',
+    planId: 'solo',
     subscriptionStatus: 'incomplete',
     platformSubscription: {
-      planId: 'starter',
-      trafficTierIndex: null,
-      lifecycleStatus: 'TRIALING',
+      planId: 'agency',
+      lifecycleStatus: 'LIFETIME',
       cancelAtPeriodEnd: false,
-      currentPeriodEnd: new Date('2099-01-01T00:00:00.000Z'),
+      currentPeriodEnd: null,
+      paymentConfirmedAt: new Date('2026-11-01T00:00:00.000Z'),
+      pastDueEndsAt: null,
     },
+    addOns: [],
   } as any);
 
   const entitlements = await getWorkspaceEntitlements('workspace-1');
 
-  expect(entitlements).toMatchObject({ active: true, setup: false });
-  expect(getWebsiteLimit(entitlements)).toBe(1);
+  expect(entitlements).toMatchObject({ active: true, setup: false, planId: 'agency' });
+  expect(getWebsiteLimit(entitlements)).toBe(getPlan('agency').websiteLimit);
+  expect(entitlementsHaveFeature(entitlements, 'team_invitations')).toBe(true);
 });

@@ -1,9 +1,9 @@
 import { DataColumn, DataTable, type DataTableProps, Row } from '@talivia/react-zen';
-import { CohortDeleteButton } from '@/features/analytics/workbench/cohorts/CohortDeleteButton';
-import { CohortEditButton } from '@/features/analytics/workbench/cohorts/CohortEditButton';
 import { DateDistance } from '@/components/common/DateDistance';
 import Link from '@/components/common/Link';
 import { useMessages, useNavigation } from '@/components/hooks';
+import { CohortDeleteButton } from '@/features/analytics/workbench/cohorts/CohortDeleteButton';
+import { CohortEditButton } from '@/features/analytics/workbench/cohorts/CohortEditButton';
 import { filtersObjectToArray } from '@/lib/params';
 
 export function CohortsTable(props: DataTableProps) {

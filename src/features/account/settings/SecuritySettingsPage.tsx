@@ -1,30 +1,25 @@
 'use client';
 
-import {
-  Button,
-  Column,
-  Form,
-  FormButtons,
-  FormField,
-  FormSubmitButton,
-  Heading,
-  Row,
-  Text,
-  TextField,
-  useToast,
-} from '@talivia/react-zen';
-import { useState } from 'react';
+import { useToast } from '@talivia/react-zen';
+import { type FormEvent, useState } from 'react';
 import { useApi, useMessages } from '@/components/hooks';
 import { DialogButton } from '@/components/input/DialogButton';
-import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
 import { PasswordChangeForm } from '@/features/account/settings/PasswordChangeForm';
+import { useLoginQuery } from '@/features/auth/hooks/useLoginQuery';
+import {
+  SettingsActions,
+  SettingsBadge,
+  SettingsButton,
+  SettingsField,
+  SettingsHeader,
+  SettingsInput,
+  SettingsNotice,
+  SettingsPage,
+  SettingsRow,
+  SettingsSection,
+  SettingsStack,
+} from '@/components/common/SettingsUI';
 import { BRAND } from '@/lib/brand';
-
-const CARD_STYLE = {
-  background: 'var(--talivia-card-background)',
-  borderColor: 'var(--talivia-card-border)',
-  borderRadius: 20,
-} as const;
 
 function formatDate(value?: Date | string | null) {
   if (!value) {
@@ -41,11 +36,20 @@ function formatDate(value?: Date | string | null) {
 function AccountDeletionForm({ onClose }: { onClose: () => void }) {
   const { toast } = useToast();
   const { getErrorMessage } = useMessages();
+  const [password, setPassword] = useState('');
+  const [confirmation, setConfirmation] = useState('');
   const [error, setError] = useState<Error | null>(null);
   const [isDeleting, setIsDeleting] = useState(false);
 
-  const handleSubmit = async (data: { password: string; confirmation: string }) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setError(null);
+
+    if (confirmation !== 'DELETE') {
+      setError(new Error('Type DELETE exactly to confirm.'));
+      return;
+    }
+
     setIsDeleting(true);
 
     try {
@@ -53,7 +57,7 @@ function AccountDeletionForm({ onClose }: { onClose: () => void }) {
         method: 'DELETE',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ password, confirmation }),
       });
 
       if (!response.ok) {
@@ -71,35 +75,39 @@ function AccountDeletionForm({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <Form onSubmit={handleSubmit} error={getErrorMessage(error)}>
-      <Text color="muted">
-        This soft-deletes every workspace you own, revokes all sessions, and anonymises the account
-        row. Analytics data is left for the tenant-scoped retention job; it is not silently
-        hard-deleted from this dialog.
-      </Text>
-      <FormField
-        name="password"
-        label="Current password"
-        rules={{ required: 'Enter your current password.' }}
-      >
-        <TextField type="password" autoComplete="current-password" aria-label="Current password" />
-      </FormField>
-      <FormField
-        name="confirmation"
-        label="Type DELETE to confirm"
-        rules={{
-          validate: value => value === 'DELETE' || 'Type DELETE exactly to confirm.',
-        }}
-      >
-        <TextField autoComplete="off" aria-label="Type DELETE to confirm" />
-      </FormField>
-      <FormButtons>
-        <Button onPress={onClose}>Cancel</Button>
-        <FormSubmitButton variant="danger" isDisabled={isDeleting}>
-          {isDeleting ? 'Deleting…' : 'Delete account'}
-        </FormSubmitButton>
-      </FormButtons>
-    </Form>
+    <form onSubmit={handleSubmit}>
+      <SettingsStack>
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 13, lineHeight: 1.6 }}>
+          This soft-deletes every workspace you own, revokes all sessions, and anonymises the
+          account row. Analytics data is left for the tenant-scoped retention job; it is not
+          silently hard-deleted from this dialog.
+        </p>
+        {error ? <SettingsNotice tone="danger">{getErrorMessage(error)}</SettingsNotice> : null}
+        <SettingsField label="Current password" name="password">
+          <SettingsInput
+            type="password"
+            value={password}
+            onValueChange={setPassword}
+            autoComplete="current-password"
+            required
+          />
+        </SettingsField>
+        <SettingsField label="Type DELETE to confirm" name="confirmation">
+          <SettingsInput
+            value={confirmation}
+            onValueChange={setConfirmation}
+            autoComplete="off"
+            required
+          />
+        </SettingsField>
+        <SettingsActions>
+          <SettingsButton onClick={onClose}>Cancel</SettingsButton>
+          <SettingsButton type="submit" variant="danger" disabled={isDeleting}>
+            {isDeleting ? 'Deleting…' : 'Delete account'}
+          </SettingsButton>
+        </SettingsActions>
+      </SettingsStack>
+    </form>
   );
 }
 
@@ -109,6 +117,7 @@ export function SecuritySettingsPage() {
   const { toast } = useToast();
   const [isSending, setIsSending] = useState(false);
   const [verificationMessage, setVerificationMessage] = useState<string | null>(null);
+  const [verificationTone, setVerificationTone] = useState<'success' | 'danger'>('success');
 
   const resendVerification = async () => {
     setIsSending(true);
@@ -121,12 +130,15 @@ export function SecuritySettingsPage() {
       };
 
       if (result.alreadyVerified) {
+        setVerificationTone('success');
         setVerificationMessage('This email address is already verified.');
       } else {
+        setVerificationTone('success');
         setVerificationMessage('Verification email sent. Check your inbox for the link.');
         toast('Verification email sent.');
       }
     } catch (cause) {
+      setVerificationTone('danger');
       setVerificationMessage(
         cause instanceof Error ? cause.message : 'Could not send a verification email.',
       );
@@ -140,111 +152,78 @@ export function SecuritySettingsPage() {
   }
 
   return (
-    <Column gap="5">
-      <Column gap="1">
-        <Heading size="lg">Security</Heading>
-        <Text color="muted">
-          {BRAND.name} sign-in, email verification, and account lifecycle. Tenant access is
-          re-checked on every request, not inferred from this page.
-        </Text>
-      </Column>
+    <SettingsPage>
+      <SettingsHeader
+        eyebrow="Account"
+        title="Security"
+        description={`${BRAND.name} sign-in, email verification, and account lifecycle. Tenant access is re-checked on every request, not inferred from this page.`}
+      />
 
-      <Column border padding="4" gap="3" style={CARD_STYLE}>
-        <Heading size="lg">Sign-in</Heading>
-        <Row justifyContent="space-between" gap="3" wrap="wrap">
-          <Text color="muted">Username</Text>
-          <Text>{user.username}</Text>
-        </Row>
-        <Row justifyContent="space-between" gap="3" wrap="wrap">
-          <Text color="muted">Role</Text>
-          <Text>{user.role}</Text>
-        </Row>
-        <Row justifyContent="space-between" gap="3" wrap="wrap">
-          <Text color="muted">Account created</Text>
-          <Text>{formatDate(user.createdAt)}</Text>
-        </Row>
-        <Text size="sm" color="muted">
+      <SettingsSection title="Sign-in">
+        <SettingsRow label="Username" value={user.username} />
+        <SettingsRow label="Role" value={user.role} />
+        <SettingsRow label="Account created" value={formatDate(user.createdAt)} />
+        <p style={{ margin: 0, color: 'var(--text-muted)', fontSize: 12, lineHeight: 1.6 }}>
           Browsers use an HttpOnly, SameSite=Lax session cookie. The raw session token is never
           returned in a response body. API integrations use API keys instead.
-        </Text>
-      </Column>
+        </p>
+      </SettingsSection>
 
-      <Column border padding="4" gap="3" style={CARD_STYLE}>
-        <Heading size="lg">Email verification</Heading>
-        <Row justifyContent="space-between" gap="3" wrap="wrap">
-          <Text color="muted">Status</Text>
-          <Text style={{ color: user.emailVerifiedAt ? '#2dbf72' : '#f8b84e' }}>
-            {user.emailVerifiedAt ? 'Verified' : 'Not verified'}
-          </Text>
-        </Row>
-        {!user.emailVerifiedAt && (
-          <Row gap="3" alignItems="center" wrap="wrap">
-            <Button onPress={resendVerification} isDisabled={isSending}>
+      <SettingsSection title="Email verification">
+        <SettingsRow
+          label="Status"
+          action={
+            <SettingsBadge tone={user.emailVerifiedAt ? 'good' : 'warn'}>
+              {user.emailVerifiedAt ? 'Verified' : 'Not verified'}
+            </SettingsBadge>
+          }
+        />
+        {!user.emailVerifiedAt ? (
+          <SettingsActions>
+            <SettingsButton onClick={() => void resendVerification()} disabled={isSending}>
               {isSending ? 'Sending…' : 'Send verification email'}
-            </Button>
-            {verificationMessage && (
-              <Text size="sm" color="muted">
-                {verificationMessage}
-              </Text>
-            )}
-          </Row>
-        )}
-        {verificationMessage && user.emailVerifiedAt && (
-          <Text size="sm" color="muted">
-            {verificationMessage}
-          </Text>
-        )}
-      </Column>
+            </SettingsButton>
+          </SettingsActions>
+        ) : null}
+        {verificationMessage ? (
+          <SettingsNotice tone={verificationTone}>{verificationMessage}</SettingsNotice>
+        ) : null}
+      </SettingsSection>
 
-      <Column border padding="4" gap="3" style={CARD_STYLE}>
-        <Heading size="lg">Change password</Heading>
-        <Text size="sm" color="muted">
-          Changing the password revokes every active session, including this one. You will be signed
-          out and asked to sign in again.
-        </Text>
-        <PasswordChangeForm />
-      </Column>
-
-      <Column border padding="4" gap="3" style={CARD_STYLE}>
-        <Heading size="lg">Your data</Heading>
-        <Text size="sm" color="muted">
-          Download a portable JSON copy of your account, workspace memberships, website list, and
-          active session metadata. It never includes passwords, tokens, provider credentials, or
-          another member&apos;s data.
-        </Text>
-        <Row gap="3" wrap="wrap">
-          <a
-            href="/api/me/export"
-            download
-            style={{
-              border: '1px solid #ffffff1f',
-              borderRadius: 10,
-              padding: '8px 14px',
-              color: 'var(--text-strong)',
-              textDecoration: 'none',
-              fontSize: 13,
-            }}
-          >
-            Download account data (JSON)
-          </a>
-        </Row>
-      </Column>
-
-      <Column
-        border
-        padding="4"
-        gap="3"
-        style={{ ...CARD_STYLE, borderColor: 'rgba(255, 179, 179, 0.34)' }}
+      <SettingsSection
+        title="Change password"
+        description="Changing the password revokes every active session, including this one. You will be signed out and asked to sign in again."
       >
-        <Heading size="lg">Delete account</Heading>
-        <Text size="sm" color="muted">
-          Account deletion is permanent from a product-access point of view. It removes access to
-          every owned workspace and anonymises the account. Download any data you need first.
-        </Text>
-        <DialogButton label="Delete account" title="Delete account" variant="danger" width="520px">
-          {({ close }) => <AccountDeletionForm onClose={close} />}
-        </DialogButton>
-      </Column>
-    </Column>
+        <PasswordChangeForm />
+      </SettingsSection>
+
+      <SettingsSection
+        title="Your data"
+        description="Download a portable JSON copy of your account, workspace memberships, website list, and active session metadata. It never includes passwords, tokens, provider credentials, or another member's data."
+      >
+        <SettingsActions>
+          <SettingsButton render={<a href="/api/me/export" download />}>
+            Download account data (JSON)
+          </SettingsButton>
+        </SettingsActions>
+      </SettingsSection>
+
+      <SettingsSection
+        tone="danger"
+        title="Delete account"
+        description="Account deletion is permanent from a product-access point of view. It removes access to every owned workspace and anonymises the account. Download any data you need first."
+      >
+        <SettingsActions>
+          <DialogButton
+            label="Delete account"
+            title="Delete account"
+            variant="danger"
+            width="520px"
+          >
+            {({ close }) => <AccountDeletionForm onClose={close} />}
+          </DialogButton>
+        </SettingsActions>
+      </SettingsSection>
+    </SettingsPage>
   );
 }

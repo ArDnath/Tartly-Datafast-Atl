@@ -4,7 +4,7 @@ import { WebsitesSettingsPage } from '@/features/websites/settings/WebsitesSetti
 
 export default function () {
   return (
-    <SettingsPageLayout activeKey="websites" subtitle="Sites in this workspace">
+    <SettingsPageLayout activeKey="websites">
       <WebsitesSettingsPage />
     </SettingsPageLayout>
   );

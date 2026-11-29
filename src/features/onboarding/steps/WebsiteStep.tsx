@@ -1,7 +1,7 @@
 'use client';
 
 import type { FormEvent } from 'react';
-import { Reveal, Spinner, StepHeading } from '../components/OnboardingControls';
+import { Reveal, Spinner, StepCard, StepHeading } from '../components/OnboardingControls';
 import styles from '../Onboarding.module.css';
 
 export function WebsiteStep({
@@ -20,7 +20,7 @@ export function WebsiteStep({
   onSubmit: (event: FormEvent) => void;
 }) {
   return (
-    <>
+    <StepCard>
       <StepHeading
         title="Start tracking revenue"
         subtitle="Add the website or app where you want to see which channels make money. We set up everything behind it for you."
@@ -64,6 +64,6 @@ export function WebsiteStep({
           </p>
         </Reveal>
       </form>
-    </>
+    </StepCard>
   );
 }

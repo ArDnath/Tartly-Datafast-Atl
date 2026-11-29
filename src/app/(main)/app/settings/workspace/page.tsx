@@ -4,7 +4,7 @@ import { WorkspaceSettingsPage } from '@/features/workspaces/settings/WorkspaceS
 
 export default function () {
   return (
-    <SettingsPageLayout activeKey="workspace" subtitle="Plan, members, and invitations">
+    <SettingsPageLayout activeKey="workspace">
       <WorkspaceSettingsPage />
     </SettingsPageLayout>
   );

@@ -1,0 +1,56 @@
+/*
+ * ScrollFloat — scroll-scrubbed text entrance ported from React Bits.
+ *
+ * The component inherits its type, colour, and rhythm from the element it
+ * wraps, so there is no own font-size, weight, or line-height here: the
+ * heading's own classes decide those. The container is never clipped, so
+ * descenders (g, p, y) are not shaved by a tight line-height; the entering
+ * pieces start at opacity 0, so nothing overlaps neighbouring content.
+ */
+
+.scroll-float-text {
+  display: inline-block;
+  /* Inherit the heading's typography rather than impose a display scale. */
+  font: inherit;
+  color: inherit;
+  text-align: inherit;
+  line-height: inherit;
+  letter-spacing: inherit;
+}
+
+.scroll-float-word {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.scroll-float-char,
+.scroll-float-piece {
+  display: inline-block;
+}
+
+.scroll-float-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/*
+ * Reduced motion: the timeline is never built on the client, so the pieces are
+ * already at rest. This clears any transform left behind by a live preference
+ * change.
+ */
+@media (prefers-reduced-motion: reduce) {
+  .scroll-float-word,
+  .scroll-float-char,
+  .scroll-float-piece {
+    transform: none !important;
+    opacity: 1 !important;
+    will-change: auto !important;
+  }
+}

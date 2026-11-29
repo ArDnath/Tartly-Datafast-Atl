@@ -7,7 +7,7 @@
   `.github/rulesets/main-protection.json`)
 - **Upstream:** <https://github.com/talivia-group/talivia> (MIT, `upstream`),
   forked locally at `/home/ariyaman/Dev/fight/efforts/revenuelens`
-- **Last updated:** 2026-11-16
+- **Last updated:** 2026-11-29
 - **Current phase:** production-readiness phase **PR-0** in
   [`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md). All product phases
   0–12 are implemented and deployed; the remaining work is release gates R1–R7.
@@ -45,6 +45,65 @@
 
 Append-only. Newest first. Every entry states what was proven, what remains
 **UNVERIFIED**, and what was **N/A**. Do not edit old entries; add a new one.
+
+## 2026-11-29 — Upgrade settings UI with `@ui-sdk` and neutralize app-shell pink
+
+- Extended the shared settings kit in `src/components/common/SettingsUI.tsx`
+  and `SettingsUI.module.css` with `SettingsCombobox`, `SettingsSwitch`,
+  `SettingsMeter`, `SettingsSeparator`, and `SettingsStat`. Existing settings
+  pages already used the shared kit; this slice finishes the remaining raw
+  controls instead of introducing a second design system.
+- `TimezoneSetting`, `LanguageSetting`, and `DateRangeSetting` now use
+  `@ui-sdk` combobox/button parts while keeping the custom date-range picker.
+  `UsageSettingsPage`, `ActivationSettingsPage`, and
+  `PlatformAdminSettingsPage` now use the shared meter, stat, separator, and
+  stack parts instead of ad-hoc progress bars, totals, and rules.
+- `src/app/global.css`: hardcoded pink selection, popover, navigation, and
+  session-activity states are scoped to `.talivia-app-shell` and replaced with
+  neutral surface/border/text tokens. Marketing blush, docs blush, onboarding,
+  the 404 page, and the wordmark gradient are unchanged.
+- Added `src/components/common/SettingsUI.test.tsx` and the jsdom popover/
+  observer stubs in `src/test/setup.ts` so the new parts are exercised, not
+  only rendered.
+
+Proof (commands actually run; heavy checks serialized for system resources):
+
+- `pnpm exec vitest run src/components/common/SettingsUI.test.tsx` → 3 passed.
+  After adding the accessible-name assertion it was rerun → 3 passed.
+- One deliberate break of the `SettingsSwitch` callback made the callback test
+  fail as expected; the handler was restored immediately. Break caught: 1/1.
+- `pnpm exec vitest run --maxWorkers=1` → 244 files, 1,250 tests passed,
+  1 skipped. This run preceded the final assertion, which the targeted rerun
+  covers.
+- `pnpm gate:typecheck` → exit 0; `pnpm gate:format` → 1,514 files, no fixes;
+  `pnpm gate:lint` → exit 0 with one pre-existing `useOptionalChain` warning
+  in `src/features/auth/server/google/config.ts` and two pre-existing
+  `noUselessConstructor` infos in `src/test/setup.ts`; `pnpm gate:docs` → plan
+  facts match; `pnpm gate:deploy` → 17/17 smoke tests pass.
+- The first `pnpm gate:build` was interrupted by a harness restart and left no
+  `BUILD_ID`. A clean rerun compiled in 38.9s, ran `postbuild`, and produced
+  `BUILD_ID=q5j8to6dwoGWzQhKgRCVD` (`/tmp/opencode/gate-build-settings.log`).
+
+**UNVERIFIED:** no in-browser visual QA. The desktop browser was disconnected
+on retry, the local server was down (`curl` code 000), and there is no signed-in
+session. Human action: connect the browser, start the app with auth, and inspect
+`/app/settings` and `/app` to confirm the neutral selected states and the new
+control styling. No `/apps` route exists in the route tree, so the owner's
+"apps route" was interpreted as `/app`; provide the exact URL if another route
+was meant.
+
+**N/A:** no API, schema, migration, tenant read/write, auth, billing, or
+deployment topology change; the mandatory backend/scale skills' REST, BOLA,
+SQL, cache, queue, hot-path, and 1M-RPS items do not apply to this UI-only
+slice. No new dependency was added.
+
+Gate ticks: architecture N/A (UI only); validation/data N/A; security/tenancy
+N/A (no data access); reliability/cost N/A (no external calls or storage);
+tests/proof [x]; docs proof [x]; blockers labelled **UNVERIFIED** [x]. Delivery
+was not branched, committed, or PR'd because the working tree already contains
+extensive unrelated user work; stage only the files listed above after visual
+sign-off. Next step: complete the human visual check, then commit on
+`feature/pr-0-settings-ui-sdk` and open the PR required by `AGENTS.md`.
 
 ## 2026-11-25 — Land the two green dependency PRs and deploy main
 
@@ -3957,3 +4016,619 @@ section removal, with no system memory pressure (≈4.2 GB available after).
 **UNVERIFIED:** full `pnpm gate:test` with coverage was interrupted by the
 user's follow-up instruction and not re-run. No commit was made: the working
 tree contains extensive pre-existing user changes that were left untouched.
+
+### 2026-11-26 — Compact, framework-aware install card (DataFast-style)
+
+Owner request: the tracker install step was a tall, jargon-heavy card. Make it
+a compact, one-screen, framework-aware experience like DataFast's
+`step=script`, in both onboarding and Settings → Tracking, and add a named
+onboarding stepper.
+
+Shipped:
+
+- `src/features/websites/components/InstallExperience.tsx`: removed the
+  duplicate full-width "Install with AI" card (the copy/agent method switch is
+  now the only AI affordance); the happy-path "No security-policy changes
+  needed." notice no longer renders (only first-party, strict-dynamic, and
+  blocked cases do); the code panel is one compact header row (label + path +
+  copy control) with the language chip and footer row removed; the detected host
+  now appears once as an inline `Detected Next.js · Follow the Next.js guide`
+  row linking to `/docs/install#<slug>`. The status card's **Check now** now
+  re-runs both the site preflight and the event verification, so onboarding has
+  a single check affordance; Settings keeps **Re-check install** (no status
+  card).
+- `InstallExperience.module.css`: dropped `.aiCard*`, `.codeLanguage`,
+  `.codeFooter`; tightened `.root` gap and `.codeBlock` height; added
+  `.guideRow`.
+- `OnboardingFlow.tsx` + `Onboarding.module.css`: replaced the `1 of 3` counter
+  with a named stepper (Add site → Install script → Attribute revenue optional),
+  `aria-current="step"`, non-active labels hidden below 640px; widened the
+  tracker step column to 560px via `[data-step="tracker"]`.
+- Tests updated to the new surface (`TrackerStep.test.tsx`,
+  `WebsiteTrackingCode.test.tsx`); the checks' intent is preserved.
+
+Verification (resource-light, per owner constraint — no `pnpm gate`, no build,
+no installs): `biome check` clean on all seven edited files; `tsc --noEmit`
+reports only a pre-existing error in the untracked
+`src/features/onboarding/background/OnboardingGlobe.tsx` (not touched here);
+`vitest run TrackerStep + WebsiteTrackingCode + OnboardingFlow` → 3 files, 20
+tests, all passing.
+
+**UNVERIFIED:** the in-browser one-screen feel, stepper states, the inline
+guide link, and the 560px column need a human with the dev server. No commit
+was made.
+
+### 2026-11-26 — Onboarding tracker step reduced to one simple script
+
+Owner feedback on the previous card: still too complex. Step 2 must be one
+simple script, matching DataFast's `step=script` screen.
+
+Shipped:
+
+- New `src/features/onboarding/steps/TrackerInstallCard.tsx`: a four-tab row
+  (`Script · npm · Shopify · WordPress`, the last three marked **Soon**), one
+  helper line with the guides link, a single plain `<script>` with a corner copy
+  control, one inline `If you're using Next.js, follow this guide` row, and no
+  other chrome. Only the Script tab installs; the three "Soon" tabs show a
+  coming-soon panel with no snippet.
+- `src/features/onboarding/steps/TrackerStep.tsx` rewritten: heading + the card
+  - one quiet status line (5s `onboarding/verify` poll) + one full-width
+    **OK, I've installed the script** button. Removed the CSP notice, first-party
+    mode, AI/agent method switch, copy-diagnostic, status card, and Back button
+    (the header back already handles back).
+- `Onboarding.module.css`: added the `.install*` styles (card, tabs, helper,
+  code box, copy, guide row, status).
+- The advanced install (host detection, CSP analysis, first-party proxy, agent
+  prompt, diagnostic, status card) still lives in Settings → Tracking via the
+  unchanged `InstallExperience`.
+- Tests rewritten (`TrackerStep.test.tsx`) for the simple card; docs updated.
+
+`npm`, `Shopify`, and `WordPress` now render as tabs marked **Soon** (owner
+follow-up): selecting one shows a "coming soon" panel that points back to the
+Script tab, and no snippet is faked. The "cookieless tracking (Pro)" checkbox is
+omitted — this product has no cookieless mode.
+
+Verification (resource-light): `biome check` clean on the five changed files;
+`tsc --noEmit` reports only the pre-existing untracked
+`background/OnboardingGlobe.tsx` error; `vitest run TrackerStep +
+WebsiteTrackingCode + OnboardingFlow` → 3 files, 16 tests, all passing.
+
+**UNVERIFIED:** the in-browser look against the DataFast reference. No commit
+was made.
+
+### 2026-11-27 — Onboarding tracker install replaced with one universal agent prompt
+
+Owner feedback: the four-tab snippet card still asked the user to understand
+installation. Step 2 must give one prompt that a coding agent can execute on
+any stack, with Next.js hardened against the failures seen before.
+
+Shipped:
+
+- New `src/features/docs/agent-prompt.ts` with
+  `buildUniversalAgentPrompt`. The brief is self-contained (website ID, both
+  snippet modes, framework recipes, host proxies, verification, report) and
+  includes: stack detection commands; one recipe each for Next.js App Router,
+  Next.js Pages Router, React/Vite/CRA, Vite/Vue/Svelte, Astro, Remix/React
+  Router 7, SvelteKit, Nuxt, Angular, static site generators, server-rendered
+  templates, Shopify, WordPress, and website builders; the first-party proxy
+  route for Next.js, Vercel, Netlify, and Cloudflare; the Next.js failure table
+  (bundled script, only-first-pageview, duplicate pageviews, CSP, blockers,
+  `%5F` path, static export, wrong origin, rejected events); the History-API
+  fallback; the CSP nonce rule; the revenue-link handoff; and a network/console
+  verification checklist. The prompt explicitly forbids weakening CSP, faking
+  an event, moving the website ID into a secret, and importing the tracker into
+  the bundle.
+- `src/features/docs/install-guides.ts`: `buildAgentPrompt` now delegates to
+  the universal builder and accepts `detectedHostId`. The selected guide is only
+  a stack hint, so onboarding and Settings share one brief.
+- New `src/features/onboarding/steps/TrackerAgentPrompt.tsx`: one card with a
+  detected-stack badge, a short helper line, the generated prompt in a scrollable
+  code box with a copy action, three capability points, and a manual-guide
+  fallback link. It uses the existing five-second preflight for host/CSP
+  detection; Next.js, Vercel, Netlify, and Cloudflare default to first-party.
+- `src/features/onboarding/steps/TrackerStep.tsx` now renders the agent card
+  under the same “Install the tracker” heading, keeps the 5s event-store
+  verification line, and keeps the “OK, I’ve installed the script” button.
+- Deleted `src/features/onboarding/steps/TrackerInstallCard.tsx` (tabs, manual
+  snippet, Next.js guide link). No npm/Shopify/WordPress “Soon” tabs remain;
+  their recipes are inside the prompt.
+- `src/features/onboarding/Onboarding.module.css`: added the `.agent*` card,
+  header, badge, code box, prompt, and points styles; the prompt is capped at
+  300px with reduced-motion copy-button transitions.
+- `src/features/websites/components/InstallExperience.tsx` now passes
+  `detectedHostId`, so the Settings agent prompt also selects the right proxy.
+- `src/features/onboarding/background/OnboardingGlobe.tsx`: corrected the
+  pre-existing TS 5.7 typed-array annotation
+  (`buildCoast(): Float32Array<ArrayBuffer>`) that blocked `tsc --noEmit`.
+
+Verification:
+
+- `NODE_ENV=test pnpm vitest run src/features/docs/agent-prompt.test.ts
+  src/features/docs/install-guides.test.ts
+  src/features/onboarding/steps/TrackerStep.test.tsx` → 3 files, 32 tests
+  passed.
+- `NODE_ENV=test pnpm typecheck` → exit 0.
+- `NODE_ENV=test pnpm exec biome check --write` on the nine changed files →
+  clean after formatting.
+
+**UNVERIFIED:** the card’s visual parity in a browser and a real install
+against a live Next.js app. The prompt and proxy templates are unit-tested for
+content and shape, not executed against a deployed customer site. Human action:
+open onboarding with a real domain, paste the prompt into a coding agent, and
+confirm the first event through the live check. No commit was made.
+
+## 2026-11-27 — Agent install prompt hardening (tracker upstream + website registration)
+
+Diagnosed an ariyaman.in install that was stuck on "waiting for first event":
+the first-party proxy defaulted to `http://localhost:3000`, so every proxied
+request returned 502 in production, and the production Tartly instance
+returned 400 "Website not found." because the website ID was local-only.
+
+Fixed in the product (not the customer site):
+
+- `src/features/docs/agent-prompt.ts`: added a fact and two failure-table rows
+  warning that `TARTLY_ORIGIN` must be the production Tartly origin
+  (`https://tartly.in`), never localhost, and that a 400 "Website not found."
+  means the site is not registered on that instance; tightened the verify step
+  to reject 502/400 responses.
+- `src/features/docs/first-party-proxies.ts`: added a warning comment above
+  every `const TARTLY_ORIGIN = 'https://tartly.in';` in the four proxy
+  templates.
+- `docs/INSTALL_FIRST_PARTY.md`: added a "Common failures and fixes" table
+  covering the 502/400/404 and undefined/duplicate-pageview cases.
+
+Verification: `pnpm vitest run src/features/docs/` → 37 tests passed;
+`pnpm tsc --noEmit` → exit 0; `pnpm docs:check` → plan facts match.
+
+## 2026-11-28 — Production readiness QA pass (tracking, paywall, payment)
+
+Scope: functional QA of tracking ingestion, paywall, platform billing (context A),
+analytics payment webhooks (context B), tenant isolation, CSRF, and smoke.
+
+Changes:
+
+- `src/lib/date.ts`: import `getTimezoneOffset` and `utcToZonedTime` from their
+  date-fns-tz subpaths so the module loads under Node ESM/tsx as well as
+  Next.js and Vitest.
+- `scripts/qa-functional.mjs`: send a browser User-Agent so the collector does
+  not classify requests as bots; use `eventId` for the idempotency case; check
+  `/signup` instead of the non-existent `/register` route; fix lint/format
+  issues in the harness.
+
+Verification:
+
+- `pnpm vitest run` → 245 files, 1241 passed, 1 skipped, 0 failed.
+- `pnpm typecheck` → exit 0.
+- `pnpm gate:format`, `pnpm gate:lint`, `pnpm docs:check`, `pnpm gate:deploy-smoke` → pass.
+- `SKIP_DB_CHECK=1 pnpm build` → compiled successfully; postbuild exit 0.
+- `node scripts/local-smoke.mjs` → ingestion, analytics query, and install
+  status reminder pass.
+- `node scripts/qa-functional.mjs` → 28 PASS, 1 FAIL.
+
+Remaining blocker:
+
+- `MONEY-01` Dodo checkout creation returns
+  `IP_ADDRESS_NOT_ALLOWED` for this environment's public IP. This is a Dodo API
+  key allowlist/credential issue, not an application defect. Human action: add
+  the deployment host IP to the Dodo API key allowlist (or use an unrestricted
+  test key), then rerun `MONEY-01`.
+
+UNVERIFIED: live browser E2E, real Dodo test-mode checkout redirect, email
+delivery, Google OAuth completion, session replay playback, load/performance
+under production traffic, and restore from off-host backup.
+
+## 2026-11-29 — Functional QA sweep and event-data/events fix
+
+- Ran `pnpm gate`-adjacent checks: format, lint, typecheck, docs:check,
+  deploy-smoke all pass; production build (`SKIP_DB_CHECK=1 pnpm build`) exits 0;
+  full Vitest suite 245 files, 1241 passed, 1 skipped.
+- Local smoke (`scripts/local-smoke.mjs`) passed: ingestion, analytics query,
+  install-status flip.
+- `scripts/qa-functional.mjs` against the local dev server: 30 PASS, 1 FAIL
+  (MONEY-01 checkout session creation returns `IP_ADDRESS_NOT_ALLOWED` for this
+  environment's public IP — environment/allowlist issue, not a code bug;
+  documented as UNVERIFIED).
+- Page sweep of all app routes and API GET sweep: no 5xx except one
+  (`/api/websites/[id]/event-data/events` returned 500 under PostgreSQL).
+- Fixed: `src/features/analytics/server/queries/sql/events/getEventDataEvents.ts`
+  relational (non-event) branch now groups by
+  `website_event.event_name, event_data.data_key, event_data.data_type` (was
+  missing, causing "column must appear in GROUP BY" under Postgres). Endpoint
+  now returns 200.
+- CRUD smoke (segment, report, api-key, batch) passed; legacy boards/pixels/links
+  correctly return "disabled"; website creation correctly enforces the Starter
+  1-website limit.
+- UNVERIFIED: live browser E2E, real Dodo test-mode checkout redirect, email
+  delivery, Google OAuth completion, session replay playback under production
+  traffic, restore from off-host backup.
+
+## 2026-11-29 — Production QA hardening: payment confirmation and collector idempotency
+
+Scope: functional, integration, system, security, compatibility, smoke, sanity and
+regression QA of tracking, platform billing (context A) and customer payment
+attribution (context B). No plan, brand, or analytics-engine rewrite occurred.
+
+Findings fixed with tests:
+
+- `src/features/analytics/server/send/handler.ts`: only `type === 'event'` may
+  reserve billable usage. `identify`, `performance` and `linker` beacons no
+  longer burn quota or trigger the paywall. `saveEvent` now receives the client
+  `eventId`; duplicate unique-constraint retries return
+  `{ ok: true, duplicate: true }` instead of counting a second event. Collector
+  suite: 19/19; harness `TRACK-03` confirms one row and one usage slot.
+- `src/features/payments/server/webhooks/polar-webhook.ts` and its Dodo, Polar
+  and Stripe analytics handlers: Polar signature verification accepts Standard
+  Webhooks secrets and legacy UTF-8 secrets with constant-time comparison.
+  Polar suite: 3/3; harness `SEC-02`/`SEC-03`/`PAY-01` pass.
+- `src/features/billing/server/change-plan/handler.ts`: the selected Monthly or
+  Annual toggle is honoured; a provider 409 stays a 409 with a structured log
+  instead of being masked as 503. Suite: 5/5.
+- `src/features/billing/server/webhook/dodo/handler.ts`: lifecycle ordering uses
+  the Dodo body `timestamp`, not the delivery `webhook-timestamp`. Suite: 5/5.
+- `src/features/billing/server/service.ts`, `src/lib/billing-lifecycle.ts` and
+  all access readers: `subscription.active` is mandate authorisation only and
+  maps to `INCOMPLETE`. Paid access now requires `paymentConfirmedAt`;
+  `payment.succeeded` or `subscription.renewed` confirms it. An out-of-order
+  payment can confirm a later subscription through the paid invoice's
+  `providerSubscriptionId`. `PAST_DUE` requires a future provider
+  `past_due_ends_at`. Legacy `workspace.subscriptionStatus` strings no longer
+  grant access. Provider-issued product IDs are authoritative; an unknown
+  product ID returns `unsupported` even when metadata claims a plan. Unmatched
+  Dodo events remain retryable so a later replay can heal tenant-resolution
+  failures.
+- Schema: `prisma/schema.prisma` adds `paymentConfirmedAt` and `pastDueEndsAt`
+  to `PlatformSubscription` and `providerSubscriptionId` to `BillingInvoice`.
+  `prisma/migrations/20261129120000_billing_payment_confirmation/migration.sql`
+  adds the columns, backfills existing paid invoices/subscriptions, and indexes
+  the invoice subscription link. Prisma client regeneration exited 0.
+- `src/features/app-shell/AppBillingGate.tsx`: `/app/settings/billing` stays
+  reachable while payment is required. Suite: 4/4. Brand propagation regression
+  remains 4/4.
+
+Verification:
+
+- Pre-fix reproduction: `/tmp/opencode/qa-billing-before.log` showed `PAST_DUE`
+  access expected true but false, and a confirmed active subscription expected
+  `ACTIVE` but got `INCOMPLETE`.
+- Targeted billing suites after the fix: 8 files, 45 passed, 0 failed
+  (`/tmp/opencode/qa-billing-targeted-3.log`).
+- `pnpm gate:typecheck` → exit 0 after typing transaction operations as
+  `Prisma.PrismaPromise<unknown>[]`.
+- `pnpm gate:format` and `pnpm gate:lint` → pass (lint reports only pre-existing
+  informational warnings in unrelated files).
+- `node scripts/qa-functional.mjs` against the local dev server → 31 PASS,
+  1 BLOCKED (`/tmp/opencode/qa-functional-final.log`). `MONEY-03`,
+  `MONEY-03b` and `MONEY-04` pass; `MONEY-01` is BLOCKED.
+- Local-only load probe on throwaway website
+  `06d25a9c-ff26-4306-9592-f389ca280095`: 200 events, concurrency 10, 23.5
+  req/s, 200/200 status 200, p50 420 ms, p95 602 ms, p99 656 ms, max 665 ms.
+  This is not R7 proof.
+- Security header spot check on `/pricing`: CSP, `nosniff`, `frame-ancestors`
+  and referrer policy present.
+- Full `pnpm gate`: PASS — `/tmp/opencode/qa-gate-final.log`; 245 files passed,
+  1 skipped; 1,257 tests passed, 1 skipped; coverage 67.41% statements,
+  58.28% branches, 66.34% functions, 68.15% lines; production build exit 0.
+
+Blocked and UNVERIFIED:
+
+- `MONEY-01`: Dodo rejected the caller IP:
+  `400 {"code":"IP_ADDRESS_NOT_ALLOWED","message":"The IP address ... is not in the IP allowlist of this API key."}`.
+  Human action: add the deployment/caller IP to the Dodo API key allowlist or
+  provide an unrestricted test key, then rerun `MONEY-01`. The IP changes
+  between local egress sessions; the harness correctly classifies this as
+  BLOCKED, not a product defect.
+- Live browser E2E/UAT is UNVERIFIED: no desktop browser is connected to this
+  session. Resend emails, Google OAuth completion, replay playback, production
+  load (R7), production pentest, real Dodo checkout redirect and real provider
+  payload field names remain UNVERIFIED.
+- `ua-parser-js@2.0.10` reports `AGPL-3.0-or-later`. Human action: replace it
+  with a permissive parser or obtain a commercial licence before launch.
+- Deferred high findings, recorded rather than silently skipped: cancellation
+  flag precedence on late subscription snapshots, Stripe subscription dedupe
+  heuristic, manual API `sessionId` naming, PG/ClickHouse partial writes on
+  collector failure, collector payload-supplied `ip`/`userAgent`, and
+  currency/country pinning in attribution. None blocks the three end-to-end
+  paths verified above; each needs a separate scoped change with its own tests.
+- Verdict remains **NOT READY TO CHARGE CUSTOMERS**: R4, R5, R6 and R7 are open.
+
+## 2026-11-29 — End-to-end QA rerun: local smoke regression fixed
+
+Re-ran the full QA matrix on the QA-hardening branch after the payment
+confirmation change. The brand-propagation regression from the earlier report
+is already resolved (4/4).
+
+Fix:
+
+- `scripts/local-smoke.mjs`: the local activation helper still updated the
+  legacy `workspace.subscription_status` column, which no longer grants access
+  after paid state moved to `platform_subscription.payment_confirmed_at`. Every
+  `pnpm smoke:local` run therefore failed with `subscription_required`. The
+  helper now upserts a confirmed `platform_subscription` row (`ACTIVE`,
+  `payment_confirmed_at = now()`, 30-day period) and keeps the workspace plan
+  in sync, so the smoke exercises the same entitlement path as production.
+- `src/features/marketing/landing/sections/PricingPlans.tsx`: removed the
+  unused `TRAFFIC_TIERS` import (last actionable lint warning).
+
+Verification (all commands actually run in this session):
+
+- `npx vitest run --maxWorkers=2` → 245 files passed, 1 skipped; 1,257 tests
+  passed, 1 skipped. No failures.
+- `npx tsc --noEmit` → exit 0.
+- `npx biome format .` → 1,516 files, no fixes.
+- `npx biome lint .` → exit 0; one pre-existing `useOptionalChain` warning and
+  two `noUselessConstructor` infos in `src/test/setup.ts` /
+  `src/features/auth/server/google/config.ts`.
+- `npx tsx scripts/check-plan-facts.ts` → plan facts match `src/lib/plans.ts`.
+- `pnpm audit --prod --audit-level critical` → no known vulnerabilities.
+- Deploy smoke `node --test ...` → 17/17 pass; all deploy scripts plus
+  `scripts/local-smoke.mjs` pass `bash -n` / `node --check`.
+- `SKIP_DB_CHECK=1 pnpm build` → exit 0, compiled in 72s, postbuild ran
+  (`/tmp/opencode/qa-build.log`).
+- `node scripts/local-smoke.mjs` → register → onboarding → confirmed
+  subscription → `/api/send` → stats `1 / 1 / 1`; install status flips.
+- `node scripts/qa-functional.mjs` → 31 PASS, 1 BLOCKED
+  (`/tmp/opencode/qa-functional-rerun.log`). Tracking, paywall, billing
+  webhook confirmation/idempotency, plan-limit enforcement, tenant isolation,
+  CSRF and the analytics payment webhook all pass.
+- Extra probes: a Starter workspace is refused a second website with
+  `website-limit-reached`; `/api/billing/access` reports `paid:true` for the
+  confirmed smoke subscription; a random workspace ID returns 404.
+
+Still blocked / open:
+
+- `MONEY-01` remains BLOCKED on the Dodo API key IP allowlist (human action).
+- The public collector still trusts client-supplied `payload.ip` /
+  `payload.userAgent` for rate limiting and geo. Documented in
+  `docs/product-audit/TECHNICAL_DEBT.md`; not changed in this pass because it
+  needs a per-site limiter and a decision on server-side clients.
+- Live Dodo checkout redirect, Resend email delivery, Google OAuth completion,
+  browser replay playback, production load (R7) and a live pentest remain
+  UNVERIFIED.
+- Verdict remains **NOT READY TO CHARGE CUSTOMERS** (R4–R7 open).
+
+## 2026-11-29 — Remove in-app paywall screens
+
+Scope (owner decision): the paywall shown inside the signed-in `/app` shell is
+removed. Public marketing/landing pricing and `/checkout` stay unchanged.
+
+- Deleted `AppBillingGate.tsx`, `BillingPaywall.tsx` (+ CSS/test), and
+  `PaymentConfirmation.tsx` (+ CSS). `App.tsx` now renders `UsageBanner` and
+  the page content directly; no billing query blocks `/app`.
+- Removed the in-app Upgrade pill (`TopNav.tsx`, `.app-upgrade` CSS), the
+  payment-dependent tracker reminder check, and the "events start after
+  checkout" onboarding message plus the `requiresPayment` field from the
+  install-verify endpoint.
+- Kept platform billing, `/api/billing/access`, checkout handoff, plan config
+  and server-side entitlement/quota enforcement. Those still gate ingestion,
+  replay and paid features; this change only removes the in-app screens.
+- Evidence: `pnpm typecheck` passed; 16 targeted test files / 66 tests passed;
+  Biome format clean on all changed files. `pnpm gate:format` remains red on
+  the pre-existing untracked `PricingPlans.tsx`, which was left untouched.
+
+## 2026-11-29 — Lifetime pricing facts, docs, OpenAPI, and non-billing copy (scoped)
+
+Scope: the owner's 2026-11-29 decision replaces the two monthly plans with three
+one-time lifetime plans, proposed monthly add-ons, and one-time tier upgrades.
+This session changed only the scoped fact/doc/spec/copy files. `src/lib/plans.ts`,
+billing handlers/services, and other agents' UI files were left untouched. No
+commit, push, checkout, or reset was performed.
+
+What changed:
+
+- `src/lib/plans.test.ts`: rewritten for `solo/studio/agency`, one-time prices,
+  add-ons, upgrades, guards against the removed monthly/annual/traffic helpers.
+- `src/lib/plan-facts.ts` + test: generated block now renders lifetime prices,
+  limits and features, PROPOSED / UNVERIFIED add-ons, and one-time upgrade
+  differences from `src/lib/plans.ts`; retired monthly/annual rows are rejected.
+- `scripts/check-plan-facts.ts`: comment clarifies the generated block's scope.
+- `docs/PRICING_ECONOMICS.md`: rewritten for the lifetime model. The retired
+  78–83% monthly margin claim is withdrawn; the margin status is UNVERIFIED
+  until measured cost is recorded. `pnpm docs:check --write` regenerated the
+  block.
+- `AGENTS.md`: commercial-model section replaced with the 2026-11-29 lifetime
+  decision; all other rules and MIT/licence wording preserved.
+- `docs/PRODUCTION_READINESS.md`: R4 pass condition and PR-2 tasks re-scoped to
+  lifetime plans, forward upgrades, add-on cancellation and cost proof.
+- `docs/PLATFORM_BILLING.md`: rewritten around discriminated purchases,
+  `workspace_addon`, one-time upgrades, and the two separate payment contexts.
+- `openapi.yaml`: checkout takes the `plan`/`upgrade`/`addon` purchase union and
+  returns `{url,sessionId}`; `/api/billing/cancel` takes `{workspaceId,addOnId}`;
+  `/api/billing/change-plan` and monthly/annual/traffic-tier schemas removed.
+  No fabricated success examples were added.
+- `src/features/docs/llms.ts`, `alternatives-content.ts`, `FaqSection.tsx`, and
+  `HeroSection.tsx`: our prices, limits, and upgrade values are derived from
+  `src/lib/plans.ts`; add-on prices labelled proposed/UNVERIFIED; platform
+  billing and customer analytics integrations stated as separate contexts.
+
+Verification (exact commands run, results):
+
+- `pnpm docs:check --write` → regenerated the plan-facts block.
+- `pnpm gate:docs` → `docs:check: plan facts match src/lib/plans.ts.` (run twice, both pass).
+- `pnpm exec vitest run src/lib/plans.test.ts src/lib/plan-facts.test.ts --maxWorkers=2` → 2 files, 16 tests passed.
+- `pnpm exec vitest run src/lib/plans.test.ts src/lib/plan-facts.test.ts src/features/docs/llms.test.ts --maxWorkers=2` → 19 passed, 1 failed. The failure is the stale `src/features/docs/llms.test.ts` assertion for retired Starter/Pro monthly prices; that test file was outside this session's allowed edit list.
+- `pnpm exec tsc --noEmit` → non-zero. All reported errors are in in-flight billing/analytics files, stale `.next` types for the removed `change-plan` route, or `scripts/dodo-billing-setup.ts`; none are in the scoped files.
+- `pnpm exec biome format <the 8 scoped TS/TSX files>` → clean after `biome format --write` on four of them.
+- `pnpm exec biome format --write docs/PRICING_ECONOMICS.md docs/PRODUCTION_READINESS.md docs/PLATFORM_BILLING.md` → fixed 3 files; `pnpm exec biome format` on all 13 scoped files (5 markdown + 8 TS/TSX) → clean; `git diff --check` on scoped files → clean. `pnpm gate:docs` still passes after formatting because the generated block is compared whitespace-insensitively.
+- `"$HOME/.rbenv/versions/3.4.4/bin/ruby" -ryaml -e '...'` → `openapi.yaml` parses (18 paths).
+
+Blocked and UNVERIFIED:
+
+- R4 remains BLOCKED: no Dodo credentials, product IDs, or caller IP allowlist; earlier attempts returned `IP_ADDRESS_NOT_ALLOWED`. No live checkout, portal, webhook, or browser verification was performed in this session.
+- Add-on prices are PROPOSED / UNVERIFIED: no measured incremental infrastructure cost is recorded; live sale is blocked on that proof.
+- `src/features/docs/llms.test.ts` still asserts the retired two-plan copy and must be updated by its owner before the full gate is green.
+- Typecheck failures from in-flight backend/UI work are unrelated to this scope and were not edited here.
+- `pnpm gate` was not run; no commit or push was made.
+
+## 2026-11-29 — Lifetime plans and capacity add-ons across product surfaces
+
+Scope: completed the owner's 2026-11-29 commercial model end to end across
+landing, `/pricing`, checkout, `/app` navigation, `/app/settings/billing`,
+billing services, schema and contract. Work stayed on
+`feature/PR-2-lifetime-plans-and-addons`, branched from HEAD `e301309` because
+`main` was behind and the tree contained extensive unrelated user work. No
+commit, push or pull request was made.
+
+What changed:
+
+- `src/lib/plans.ts` is the single source for Solo `$99`, Studio `$199` and
+  Agency `$399` lifetime plans, their limits/retention/replay, capacity add-ons,
+  one-time tier upgrades and `ADD_ON_PRICE_STATUS = 'PROPOSED / UNVERIFIED'`.
+  No plan limit or price is hardcoded in a component.
+- Platform billing now accepts a discriminated `plan | upgrade | addon`
+  purchase. Lifetime plans cannot be cancelled; `/api/billing/cancel` cancels a
+  monthly add-on only. Add-on capacity requires a paid provider event, not just
+  `subscription.active`. Signed checkout metadata and amount checks bind
+  entitlements when Dodo's `payment.succeeded` payload omits `product_id`.
+- `openapi.yaml`, `scripts/dodo-billing-setup.ts`, Prisma schema and migration
+  `20261129130000_lifetime_plans_and_addons` match the new model. Legacy
+  `starter`/`pro` rows map to `solo`/`studio`.
+- Landing pricing teaser, standalone `/pricing`, `CheckoutHandoff`, billing
+  settings and usage settings now show lifetime content only. Top-nav logout
+  uses `/logout`; the bottom-corner Upgrade link uses
+  `/app/settings/billing`. Stale monthly-plan copy was removed from customer
+  docs and UI copy.
+- QA found a legacy local workspace showing its historical `$7.99` payment as
+  the Solo plan price. `BillingSubscriptionPanel` now shows the authoritative
+  `$99.00 one-time plan price` and, only when different, a separate factual
+  `Your confirmed payment: $7.99.` line. A focused component test covers it.
+
+Verification (exact commands run, results):
+
+- `pnpm gate` → PASS. Log: `/tmp/opencode/lifetime-gate-final.log`. Format,
+  lint, typecheck, docs check, 17/17 deploy smoke tests and production build
+  all passed. Build compiled in 78s and `postbuild` completed.
+- Full suite: `245 passed | 1 skipped` test files and `1294 passed | 1 skipped`
+  tests.
+- Focused `BillingSubscriptionPanel.test.tsx` → 1/1 pass; earlier targeted
+  plan/pricing tests → 4 files, 42 tests passed.
+- Migration applied to local `localhost:5433` database. `node
+  scripts/local-smoke.mjs` passed after migration: register → workspace →
+  website → event → stats `1/1/1` and install reminder verified.
+- Browser QA with `agent-browser` passed on desktop 1440×1000 and mobile
+  390×844: `/pricing` showed the three lifetime prices, limits, add-ons and
+  `PROPOSED / UNVERIFIED`; no console/page errors and no mobile horizontal
+  overflow. Screenshots: `/tmp/opencode/pricing-desktop.png`,
+  `/tmp/opencode/pricing-mobile.png`.
+- Final dev-server QA after the legacy-price fix: `/app/settings/billing`
+  showed `$99.00 one-time plan price`, the separate `$7.99` confirmed payment,
+  add-on prices with `PROPOSED / UNVERIFIED`, and disabled checkout controls.
+  `/app` exposed `Logout -> /logout` and `Upgrade -> /app/settings/billing`.
+  No page errors were reported. Browser sessions and test servers were stopped
+  afterwards; final available memory was about 4.0 Gi.
+
+Blocked and UNVERIFIED:
+
+- R4 remains BLOCKED: no Dodo credentials, product IDs or caller IP allowlist.
+  Live checkout, portal, webhook confirmation, cancellation and add-on purchase
+  are UNVERIFIED. `/checkout` honestly showed payments unavailable and no
+  charge.
+- Add-on prices remain PROPOSED / UNVERIFIED until measured incremental
+  infrastructure cost is recorded in `docs/PRICING_ECONOMICS.md`. Live sale is
+  blocked on that proof.
+- The two pricing screenshots were captured but not visually inspected by this
+  model; human visual review is UNVERIFIED.
+- A scoped local commit follows this record; no push, pull request or CI run was made.
+
+Next step: visually review the saved screenshots, commit only the scoped
+lifetime-plan changes, push and open a PR. Live R4 proof needs Dodo test
+credentials/product IDs/IP allowlist and the add-on cost proof.
+
+## 2026-11-29 — pricing card layout and proportions (uncommitted)
+
+Built:
+
+- `#pricing` on the landing page and `/pricing` now render the three plan cards
+  as siblings in one flex row at `md` / `lg`, with single-column stacking on
+  small screens. `PricingPlans` is shared by both surfaces.
+- Capacity add-ons moved out of the landing pricing band into `#faq` and remain
+  on `/pricing` outside `[data-pricing-row]`, via the shared `CapacityAddOns`
+  component sourced from `src/lib/plans.ts`.
+- Applied a better-ui proportion pass: card wrappers use `self-stretch` so all
+  three cards share equal height; row width widened to `max-w-7xl` (page shell
+  on `/pricing` widened to match); landing feature lists become two columns at
+  `lg` with borderless rows; spacing and card padding normalised to the 8px
+  rhythm; price/CTA sizing keeps cards from overflowing.
+
+Verification (exact commands run, results):
+
+- `pnpm exec vitest run src/features/marketing/landing/sections/PricingPlans.test.tsx src/features/marketing/landing/PricingPage.test.tsx src/features/marketing/landing/LandingPage.test.tsx` → 3 files, 29 tests passed.
+- `pnpm exec tsc --noEmit` → PASS. `pnpm exec biome format` and `pnpm exec biome lint` on the seven changed files → PASS (no fixes).
+- Browser QA with `agent-browser` on the Turbopack dev server at 1440×900:
+  landing cards 350×654 each, `/pricing` cards 364×558 each, all equal-height
+  and side by side; add-ons absent from landing `#pricing`, present in `#faq`,
+  and outside the card row on `/pricing`. At 390×844 cards stack in one column
+  with no horizontal overflow (`document.documentElement.scrollWidth` 375).
+  Screenshot captured at `/tmp/opencode/pricing-probe.png` but not visually
+  inspected by this model.
+
+Caveats:
+
+- Full `pnpm gate` and production build were not rerun in this session; a
+  webpack dev/build attempt hit an unrelated `zlib` bundle error from
+  `@clickhouse/client` via `src/instrumentation.ts`, and a later webpack build
+  was cancelled. Turbopack dev served both pages at HTTP 200.
+- No commit, push, or PR was made. The working tree contains extensive
+  pre-existing unrelated changes; only the scoped pricing files were touched.
+- Human visual review of the screenshots is UNVERIFIED.
+
+Next step: run `pnpm gate` on a stable tree, visually review the cards, then
+commit the scoped pricing files only.
+
+## 2026-11-29 — hydration error traced to stale client chunk
+
+Investigated the console warning "A tree hydrated but some attributes of the
+server rendered HTML didn't match the client properties" on the pricing cards.
+
+Root cause (verified, not guessed): the browser was executing a stale compiled
+client bundle. `src/features/marketing/landing/sections/PricingPlans.tsx` was
+rewritten at 23:37, but the last `.next` build was 23:22 and its chunks still
+contained the pre-change markup (`max-w-5xl`, `h-full min-w-0 flex-1`,
+`p-5 md:p-6 xl:p-7`, `mt-5 py-5`). The server rendered the current source
+(`max-w-7xl`, `self-stretch`, `p-6`, `mt-6 py-6`), so only the client side of
+the reported diff matched the old bundle. No `typeof window`, `Date.now()`,
+locale formatting, or invalid nesting was involved.
+
+Fix and verification:
+
+- Removed `.next` and started a clean Turbopack dev server on port 3000.
+- Fresh chunks contain only the current classes; no `max-w-5xl flex-col gap-4`
+  remains in `.next`.
+- Browser QA with `agent-browser`: `/` and `/pricing` both returned HTTP 200;
+  console showed only Fast Refresh/HMR logs, with no hydration warning and no
+  page errors. Sessions and the dev server were stopped afterwards.
+- `pnpm exec vitest run src/features/marketing/landing/sections/PricingPlans.test.tsx src/features/marketing/landing/PricingPage.test.tsx` → 2 files, 7 tests passed.
+
+No source change was needed; the remedy for a recurrence is a hard refresh, or
+`rm -rf .next` plus a dev-server restart if the warning survives it. No commit,
+push, or PR was made; the working tree still holds extensive unrelated changes.
+
+## 2026-11-30 — shorter pricing headline on the landing page and `/pricing`
+
+- Replaced the "Simple pricing" band heading with the owner's two statement
+  headline: "Buy it once. Keep it for life." The growth objection stays in the
+  subheadline, which already states there is no monthly plan fee and that
+  capacity is added only when needed.
+- Copy lives in `src/features/marketing/landing/pricingCopy.ts` and is consumed
+  by both `sections/PricingSection.tsx` (landing band) and `PricingPage.tsx`
+  (`/pricing`), so the two surfaces cannot drift. Explicit line breaks render
+  through `whitespace-pre-line`; `ScrollFloat` keeps a single screen-reader copy
+  with the same accessible name. No price, limit or brand string was added.
+- Tests: `LandingPage.test.tsx` and `PricingPage.test.tsx` assert the shared
+  headline, subheadline, heading level and preserved line breaks. Targeted run
+  `pnpm exec vitest run <three pricing test files> --reporter=dot` → 3 files,
+  31 tests passed.
+- Verification: `pnpm gate` → exit 0. Biome format checked 1517 files and lint
+  1541 files with no fixes; typecheck and docs:check clean; 246 test files /
+  1299 tests passed / 1 skipped; deploy smoke clean; `✓ Compiled successfully
+  in 111s`. Full log: `/tmp/opencode/gate-pricing-headline.log`.
+- Caveats: browser visual QA was not run, so the rendered line breaks at 390,
+  768 and 1440 px are **UNVERIFIED**. Human action: inspect `/#pricing` and
+  `/pricing` in a browser. No push or PR was made. No commit was made: the tree
+  holds extensive pre-existing work and the scoped files also contain earlier
+  in-flight pricing edits, so these hunks were left unstaged rather than
+  committing another owner's work.
+- Branch: `feature/PR-2-pricing-headline-copy` was created at the current HEAD
+  (which already contains `main`) instead of switching trees with a dirty
+  working tree.
+- Next step: visually review both headings, then stage only this slice when the
+  tree is clean and open a PR.

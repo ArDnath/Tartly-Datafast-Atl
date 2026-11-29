@@ -9,8 +9,8 @@ import prisma from '@/lib/prisma';
  * Rules:
  * - Each website is reduced using the plan that currently owns it. The plan
  *   codes are read from `platform_subscription` first, then the workspace
- *   mirror, and finally Starter. Unpaid workspaces have no paid plan, so
- *   Starter is the conservative floor for legacy rows.
+ *   mirror, and finally Solo. Unpaid workspaces have no paid plan, so Solo is
+ *   the conservative floor for legacy rows.
  * - The job is tenant-scoped: every delete and detach carries the website id.
  *   It never takes a tenant id from a request and never returns row contents.
  * - The job is idempotent. `deleteMany` and `updateMany` are safe to run twice;
@@ -69,7 +69,7 @@ function daysBefore(now: Date, days: number) {
 function getPlanForWebsite(website: AnalyticsRetentionWebsite) {
   const planId = website.workspace?.platformSubscription?.planId || website.workspace?.planId;
 
-  return getPlanOrNull(planId) || getPlan('starter');
+  return getPlanOrNull(planId) || getPlan('solo');
 }
 
 /**
@@ -244,7 +244,7 @@ export async function runAnalyticsRetentionJob({
     // is purged immediately instead of waiting for a plan window, while durable
     // payment/billing/audit rows are kept and detached.
     const closed = Boolean(website.deletedAt || website.workspace?.deletedAt);
-    const plan = closed ? getPlan('starter') : getPlanForWebsite(website);
+    const plan = closed ? getPlan('solo') : getPlanForWebsite(website);
     const eventCutoff = closed ? now : daysBefore(now, plan.retentionDays);
     const replayCutoff = closed
       ? null

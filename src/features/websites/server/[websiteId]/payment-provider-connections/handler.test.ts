@@ -1,5 +1,5 @@
 import { beforeEach, expect, test, vi } from 'vitest';
-import { BRAND } from '@/lib/brand';
+import { encryptProviderSecret } from '@/features/payments/server/provider-secrets';
 import {
   createDodoWebhookEndpoint,
   deleteDodoWebhookEndpoint,
@@ -18,10 +18,6 @@ import {
   serializePolarCredential,
   validatePolarReadAccess,
 } from '@/features/payments/server/providers/polar-provider';
-import prisma from '@/lib/prisma';
-import { getWorkspaceEntitlements } from '@/lib/entitlements';
-import { encryptProviderSecret } from '@/features/payments/server/provider-secrets';
-import { parseRequest } from '@/lib/request';
 import {
   createStripeWebhookEndpoint,
   deleteStripeWebhookEndpoint,
@@ -33,12 +29,16 @@ import {
   getYolfiOrganization,
   updateYolfiAnalyticsEndpoint,
 } from '@/features/payments/server/providers/yolfi-provider';
-import { canManageWebsiteIntegrations } from '@/permissions';
 import { backfillDodoRevenue } from '@/features/payments/server/queries/dodoProvider';
 import { backfillPolarRevenue } from '@/features/payments/server/queries/polarProvider';
-import { enqueueProviderWebhookCleanup } from '@/queries/prisma/providerWebhookCleanup';
 import { backfillStripeCheckoutSessions } from '@/features/payments/server/queries/stripeProvider';
 import { backfillYolfiRevenue } from '@/features/payments/server/queries/yolfiProvider';
+import { BRAND } from '@/lib/brand';
+import { getWorkspaceEntitlements } from '@/lib/entitlements';
+import prisma from '@/lib/prisma';
+import { parseRequest } from '@/lib/request';
+import { canManageWebsiteIntegrations } from '@/permissions';
+import { enqueueProviderWebhookCleanup } from '@/queries/prisma/providerWebhookCleanup';
 import { DELETE, POST } from './handler';
 
 vi.mock('@/lib/prisma', () => {

@@ -1,7 +1,7 @@
 import userEvent from '@testing-library/user-event';
 import { beforeEach, expect, test } from 'vitest';
-import { render, screen } from '@/test/render';
 import { THEME_STORAGE_KEY } from '@/lib/theme';
+import { render, screen } from '@/test/render';
 import { ThemeToggle } from './ThemeToggle';
 
 beforeEach(() => {

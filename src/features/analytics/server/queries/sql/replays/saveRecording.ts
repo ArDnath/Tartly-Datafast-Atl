@@ -2,6 +2,7 @@ import { gzipSync } from 'node:zlib';
 
 const MAX_REPLAY_CHUNKS_PER_SESSION = 500;
 const MAX_REPLAY_SERIALIZED_BYTES = 10 * 1024 * 1024;
+
 import clickhouse from '@/lib/clickhouse';
 import { uuid } from '@/lib/crypto';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';

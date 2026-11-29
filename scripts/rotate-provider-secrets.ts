@@ -15,8 +15,8 @@
  * that are already under the current key are simply re-encrypted again.
  */
 import 'dotenv/config';
-import prisma from '../src/lib/prisma';
 import { rotateProviderSecret } from '../src/features/payments/server/provider-secrets';
+import prisma from '../src/lib/prisma';
 
 const current = process.env.APP_SECRET?.trim();
 const previous = process.env.APP_SECRET_PREVIOUS?.trim();

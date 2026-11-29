@@ -190,6 +190,111 @@ test('identify links and updates a session when called with only a user id', asy
   );
 });
 
+test.each([
+  ['identify', { id: 'user-123' }],
+  ['performance', { hostname: 'shop.example', url: 'https://shop.example/', lcp: 1200 }],
+  ['linker', { linker: 'cross-domain-token' }],
+] as const)(
+  'does not reserve billable usage for a paid %s collection',
+  async (type, extraPayload) => {
+    const workspaceId = '6b7c2d44-8f25-4b50-8d4f-9f0f3b1f1b1b';
+
+    vi.mocked(fetchWebsite).mockResolvedValue({ id: websiteId, workspaceId } as any);
+    vi.mocked(getWorkspaceEntitlements).mockResolvedValue({
+      active: true,
+      plan: { eventsPerMonth: 50_000 },
+    } as any);
+    vi.mocked(reserveEventUsage).mockResolvedValue({
+      allowed: true,
+      used: 1,
+      limit: 50_000,
+      hardLimit: 51_000,
+    });
+    vi.mocked(parseRequest).mockResolvedValue({
+      body: {
+        type,
+        payload: {
+          website: websiteId,
+          visitorId: 'v_visitor',
+          sessionId: 's_session',
+          ...extraPayload,
+        },
+      },
+    } as any);
+
+    const response = await POST(
+      new Request('https://collector.example/api/send', { method: 'POST' }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(reserveEventUsage).not.toHaveBeenCalled();
+    expect(releaseEventUsage).not.toHaveBeenCalled();
+  },
+);
+
+test('allows non-billable collections while a workspace is unpaid', async () => {
+  const workspaceId = '6b7c2d44-8f25-4b50-8d4f-9f0f3b1f1b1b';
+
+  vi.mocked(fetchWebsite).mockResolvedValue({ id: websiteId, workspaceId } as any);
+  vi.mocked(getWorkspaceEntitlements).mockResolvedValue({
+    active: false,
+    setup: true,
+    plan: { eventsPerMonth: 50_000 },
+  } as any);
+  vi.mocked(parseRequest).mockResolvedValue({
+    body: {
+      type: 'identify',
+      payload: {
+        website: websiteId,
+        visitorId: 'v_visitor',
+        sessionId: 's_session',
+        id: 'user-123',
+      },
+    },
+  } as any);
+
+  const response = await POST(
+    new Request('https://collector.example/api/send', { method: 'POST' }),
+  );
+
+  expect(response.status).toBe(200);
+  expect(updateSessionDistinctId).toHaveBeenCalled();
+  expect(reserveEventUsage).not.toHaveBeenCalled();
+});
+
+test('applies the idempotency key to performance beacons and treats retries as duplicates', async () => {
+  vi.mocked(saveEvent).mockRejectedValueOnce({ code: 'P2002' });
+  vi.mocked(parseRequest).mockResolvedValue({
+    body: {
+      type: 'performance',
+      payload: {
+        website: websiteId,
+        visitorId: 'v_visitor',
+        sessionId: 's_session',
+        hostname: 'shop.example',
+        url: 'https://shop.example/',
+        eventId: 'web-vital-123',
+        lcp: 1200,
+      },
+    },
+  } as any);
+
+  const response = await POST(
+    new Request('https://collector.example/api/send', { method: 'POST' }),
+  );
+  const body = await response.json();
+
+  expect(response.status).toBe(200);
+  expect(body).toMatchObject({ ok: true, duplicate: true });
+  expect(saveEvent).toHaveBeenCalledWith(
+    expect.objectContaining({
+      eventId: '11111111-1111-4111-8111-111111111111',
+      eventType: 5,
+    }),
+  );
+  expect(releaseEventUsage).not.toHaveBeenCalled();
+});
+
 test('pauses billable ingestion when the workspace hard limit is reached', async () => {
   const workspaceId = '6b7c2d44-8f25-4b50-8d4f-9f0f3b1f1b1b';
 

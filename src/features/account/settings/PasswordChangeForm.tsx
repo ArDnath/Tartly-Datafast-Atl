@@ -1,53 +1,47 @@
 'use client';
 
-import { Form, FormButtons, FormField, FormSubmitButton, TextField } from '@talivia/react-zen';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { type FormEvent, useState } from 'react';
 import { useMessages, useUpdateQuery } from '@/components/hooks';
-
-const CURRENT_PASSWORD_RULES = {
-  required: 'Required',
-  maxLength: {
-    value: 72,
-    message: 'Password must be at most 72 characters.',
-  },
-};
-
-const NEW_PASSWORD_RULES = {
-  required: 'Required',
-  minLength: {
-    value: 8,
-    message: 'Password must be at least 8 characters.',
-  },
-  maxLength: {
-    value: 72,
-    message: 'Password must be at most 72 characters.',
-  },
-};
+import {
+  SettingsActions,
+  SettingsButton,
+  SettingsField,
+  SettingsInput,
+  SettingsNotice,
+  SettingsStack,
+} from '@/components/common/SettingsUI';
 
 export function PasswordChangeForm() {
   const router = useRouter();
+  const [currentPassword, setCurrentPassword] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [formError, setFormError] = useState<string>();
   const { getErrorMessage, messages, t } = useMessages();
   const { mutateAsync, error, isPending, toast } = useUpdateQuery('/me/password');
 
-  const handleSubmit = async (data: {
-    currentPassword: string;
-    newPassword: string;
-    confirmPassword: string;
-  }) => {
+  const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
     setFormError(undefined);
 
-    if (data.newPassword !== data.confirmPassword) {
+    if (!currentPassword || !newPassword || !confirmPassword) {
+      setFormError('Fill in every password field.');
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setFormError('New password must be at least 8 characters.');
+      return;
+    }
+
+    if (newPassword !== confirmPassword) {
       setFormError('New passwords do not match.');
       return;
     }
 
     try {
-      await mutateAsync({
-        currentPassword: data.currentPassword,
-        newPassword: data.newPassword,
-      });
+      await mutateAsync({ currentPassword, newPassword });
     } catch {
       return;
     }
@@ -59,36 +53,51 @@ export function PasswordChangeForm() {
   };
 
   return (
-    <Form onSubmit={handleSubmit} error={formError || getErrorMessage(error)}>
-      <FormField name="currentPassword" rules={CURRENT_PASSWORD_RULES}>
-        <TextField
-          aria-label="Current password"
-          autoComplete="current-password"
-          placeholder="Current password"
-          type="password"
-        />
-      </FormField>
-      <FormField name="newPassword" rules={NEW_PASSWORD_RULES}>
-        <TextField
-          aria-label="New password"
-          autoComplete="new-password"
-          placeholder="New password"
-          type="password"
-        />
-      </FormField>
-      <FormField name="confirmPassword" rules={NEW_PASSWORD_RULES}>
-        <TextField
-          aria-label="Confirm new password"
-          autoComplete="new-password"
-          placeholder="Confirm new password"
-          type="password"
-        />
-      </FormField>
-      <FormButtons>
-        <FormSubmitButton variant="primary" isDisabled={isPending}>
-          Change password
-        </FormSubmitButton>
-      </FormButtons>
-    </Form>
+    <form onSubmit={handleSubmit}>
+      <SettingsStack>
+        {formError || error ? (
+          <SettingsNotice tone="danger">{formError || getErrorMessage(error)}</SettingsNotice>
+        ) : null}
+        <SettingsField label="Current password" name="currentPassword">
+          <SettingsInput
+            type="password"
+            value={currentPassword}
+            onValueChange={setCurrentPassword}
+            autoComplete="current-password"
+            placeholder="Current password"
+            required
+          />
+        </SettingsField>
+        <SettingsField
+          label="New password"
+          name="newPassword"
+          description="At least 8 characters, up to 72."
+        >
+          <SettingsInput
+            type="password"
+            value={newPassword}
+            onValueChange={setNewPassword}
+            autoComplete="new-password"
+            placeholder="New password"
+            required
+          />
+        </SettingsField>
+        <SettingsField label="Confirm new password" name="confirmPassword">
+          <SettingsInput
+            type="password"
+            value={confirmPassword}
+            onValueChange={setConfirmPassword}
+            autoComplete="new-password"
+            placeholder="Confirm new password"
+            required
+          />
+        </SettingsField>
+        <SettingsActions>
+          <SettingsButton type="submit" variant="primary" disabled={isPending}>
+            {isPending ? 'Changing…' : 'Change password'}
+          </SettingsButton>
+        </SettingsActions>
+      </SettingsStack>
+    </form>
   );
 }

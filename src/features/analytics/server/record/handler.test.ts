@@ -3,7 +3,7 @@ import { parseCollectorCacheToken } from '@/features/analytics/lib/collector-cac
 import { getClientInfo, hasBlockedIp } from '@/features/analytics/lib/detect';
 import { saveRecording } from '@/features/analytics/server/queries/sql/replays/saveRecording';
 import { getWorkspaceEntitlements } from '@/lib/entitlements';
-import { getPlan } from '@/lib/plans';
+import { getPlan, type Plan } from '@/lib/plans';
 import { parseRequest } from '@/lib/request';
 import { releaseReplaySession, reserveReplaySession } from '@/lib/usage';
 import { getWebsite } from '@/queries/prisma';
@@ -50,6 +50,9 @@ vi.mock('@/features/analytics/server/queries/sql/replays/saveRecording', () => (
 
 const websiteId = '5ca9c481-3222-48b6-8bfa-b13e9d8e9209';
 const sessionId = '22222222-2222-4222-8222-222222222222';
+// Studio is the lowest lifetime plan that includes session replay.
+const replayLimit = getPlan('studio').replaySessionsPerMonth;
+const exhaustedReplayCount = replayLimit + 100;
 
 function recordRequest(cache = 'collector-cache') {
   return new Request('https://collector.example/api/record', {
@@ -58,13 +61,13 @@ function recordRequest(cache = 'collector-cache') {
   });
 }
 
-function allowEntitlements(plan = getPlan('pro')) {
+function allowEntitlements(plan: Plan | null = getPlan('studio')) {
   vi.mocked(getWorkspaceEntitlements).mockResolvedValue({
     workspaceId: 'workspace-1',
     plan,
     planId: plan?.id ?? null,
-    trafficTierIndex: null,
-    subscriptionStatus: 'active',
+    addOnIds: [],
+    subscriptionStatus: 'LIFETIME',
     active: true,
     setup: false,
   });
@@ -106,14 +109,14 @@ beforeEach(() => {
     allowed: true,
     metered: true,
     used: 1,
-    limit: 2_000,
-    hardLimit: 2_100,
+    limit: replayLimit,
+    hardLimit: exhaustedReplayCount,
   });
   vi.mocked(saveRecording).mockResolvedValue(undefined as any);
 });
 
-test('Starter cannot record replay even when the website switch is on', async () => {
-  allowEntitlements(getPlan('starter'));
+test('Solo cannot record replay even when the website switch is on', async () => {
+  allowEntitlements(getPlan('solo'));
 
   const response = await POST(recordRequest());
   const body = await response.json();
@@ -147,13 +150,13 @@ test('rejects a deleted website before reserving or saving replay', async () => 
   expect(saveRecording).not.toHaveBeenCalled();
 });
 
-test('a Pro plan without an active subscription cannot record replay', async () => {
+test('a Studio plan without a confirmed lifetime purchase cannot record replay', async () => {
   vi.mocked(getWorkspaceEntitlements).mockResolvedValue({
     workspaceId: 'workspace-1',
-    plan: getPlan('pro'),
-    planId: 'pro',
-    trafficTierIndex: null,
-    subscriptionStatus: 'incomplete',
+    plan: getPlan('studio'),
+    planId: 'studio',
+    addOnIds: [],
+    subscriptionStatus: 'INCOMPLETE',
     active: false,
     setup: true,
   });
@@ -165,7 +168,7 @@ test('a Pro plan without an active subscription cannot record replay', async () 
   expect(saveRecording).not.toHaveBeenCalled();
 });
 
-test('a Pro workspace records one session and meters it separately from events', async () => {
+test('a Studio workspace records one session and meters it separately from events', async () => {
   const response = await POST(recordRequest());
 
   expect(await response.json()).toEqual({ ok: true });
@@ -173,7 +176,7 @@ test('a Pro workspace records one session and meters it separately from events',
     workspaceId: 'workspace-1',
     websiteId,
     sessionId,
-    limit: 2_000,
+    limit: replayLimit,
   });
   expect(saveRecording).toHaveBeenCalledWith(
     expect.objectContaining({
@@ -189,9 +192,9 @@ test('a replay session over the plan allowance is never written', async () => {
   vi.mocked(reserveReplaySession).mockResolvedValue({
     allowed: false,
     metered: false,
-    used: 2_100,
-    limit: 2_000,
-    hardLimit: 2_100,
+    used: exhaustedReplayCount,
+    limit: replayLimit,
+    hardLimit: exhaustedReplayCount,
   });
 
   const response = await POST(recordRequest());
@@ -199,8 +202,8 @@ test('a replay session over the plan allowance is never written', async () => {
   expect(await response.json()).toEqual({
     ok: false,
     reason: 'usage_limit_reached',
-    limit: 2_000,
-    used: 2_100,
+    limit: replayLimit,
+    used: exhaustedReplayCount,
   });
   expect(saveRecording).not.toHaveBeenCalled();
 });

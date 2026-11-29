@@ -1,9 +1,10 @@
+import { getSessionReplays } from '@/features/analytics/server/queries/sql';
+import { canUseWebsiteFeature } from '@/lib/feature-access';
+import { describePlansWithFeature } from '@/lib/plans';
 import { getQueryFilters, parseRequest } from '@/lib/request';
 import { forbidden, json, unauthorized } from '@/lib/response';
 import { pagingParams, searchParams, withDateRange } from '@/lib/schema';
-import { canUseWebsiteFeature } from '@/lib/feature-access';
 import { canViewWebsite } from '@/permissions';
-import { getSessionReplays } from '@/features/analytics/server/queries/sql';
 
 export async function GET(
   request: Request,
@@ -30,7 +31,7 @@ export async function GET(
     return forbidden({
       code: 'plan_feature_required',
       feature: 'session_replay',
-      message: 'Session replay is included in the Pro plan.',
+      message: `Session replay is included in the ${describePlansWithFeature('session_replay')} plan.`,
     });
   }
 

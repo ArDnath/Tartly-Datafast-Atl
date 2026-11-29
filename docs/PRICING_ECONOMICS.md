@@ -1,20 +1,20 @@
 # Pricing Economics
 
-- **Date:** 2026-11-12 (supersedes the 2026-11-07 two-plan + trial sheet)
-- **Owner-fixed entry prices:** Starter **$7.99/mo**, Pro **$14.99/mo** at
-  100k / 1M events.
-- **Two paid plans.** No third plan.
-- **No free trial and no free tier.** Unpaid workspaces can finish onboarding
-  with one website and one member, but ingestion requires a paid subscription.
-- **Website limits fixed:** Starter **1**, Pro **up to 20**.
-- **Traffic slider:** eight tiers from 10k to 2M Starter events. Pro scales
-  from 100k to 10M events. Prices rise with the tier and stay below DataFast's
-  published entry prices at the 10k comparison point.
-- Retention, replay, and members below are enforced in `src/lib/plans.ts`.
+- **Date:** 2026-11-29 (supersedes the 2026-11-12 two-plan + trial sheet).
+- **Owner decision (2026-11-29):** three **one-time lifetime** plans, no free
+  tier, no trial, and no monthly or annual plan fee. Extra monthly capacity is
+  sold separately as add-ons.
+- **Add-on prices are PROPOSED / UNVERIFIED** until measured incremental
+  infrastructure cost is recorded below. Live launch is **BLOCKED** without Dodo
+  product IDs/credentials and that cost proof.
+- Every plan, add-on, and upgrade number is generated from `src/lib/plans.ts`.
+  `pnpm docs:check` fails if the block and the config disagree; commentary does
+  not restate the numbers.
 
-> All competitor prices below were fetched from the vendors' own pages on
+> Competitor prices below were fetched from the vendors' own pages on
 > 2026-11-04 and re-checked on 2026-11-07. Where a page would not render a
-> value, it is marked **UNVERIFIED**. This is a model, not a quote.
+> value, it is marked **UNVERIFIED**. These are historical snapshots, not a
+> quote and not a basis for an unqualified "cheaper than" claim.
 
 ---
 
@@ -29,139 +29,148 @@
 | **Umami Cloud**      | **$0** Hobby / **$20/mo** Pro | Hobby: 100k events, 1 website, 6-month retention. Pro: 1M events included, $0.00003/extra event, 20 websites, 10 members, 2-year retention, API/MCP. Business $200 (10M events, unlimited sites, replay/heatmaps).                   | <https://umami.is/pricing>                                                            |
 | **Simple Analytics** | **$20/mo**                    | 100k monthly pageviews, 1 user; +$20/mo per extra user; free hobby plan (1 user, 5 sites, 1 month history, badge required); 2 months free yearly.                                                                                    | <https://www.simpleanalytics.com/pricing>                                             |
 
-**Takeaway:** the market entry point is $9–$20/mo for 10k–100k monthly units.
-Our $7.99 Starter includes 100k events and is the cheapest paid entry among
-these. Our $14.99 Pro includes 1M events and up to 20 websites, so it sits
-between Fathom's 100k and 1M tiers while including revenue attribution.
+**Takeaway:** the published entry tiers above are monthly subscriptions. A
+one-time lifetime purchase is not directly comparable; compare on a stated
+time window with a same-day fetch before publishing any "cheaper than" claim.
+The generated plan block below is the only source of truth for our prices.
 
 **Talivia-specific caution:** Talivia Cloud's founding offer is temporarily
 $9.99 with _unlimited_ sites/events for 12 months. We cannot match "unlimited"
-on a shared PostgreSQL event store. Compete on price, clarity, and developer
-experience — not on an unsustainable unlimited promise. State clearly that our
-limits are monthly and that overage pauses rather than surprises.
+on a shared PostgreSQL event store. Limits are monthly; overage pauses rather
+than surprises.
 
 ---
 
 ## 2. Our plan proposal
 
-The numeric plan facts are generated from `src/lib/plans.ts`. `pnpm docs:check`
-fails if this block and the config disagree; do not edit it by hand.
+The numeric facts are generated from `src/lib/plans.ts`. Do not edit the block
+by hand; run `pnpm docs:check --write` after an intentional config change.
 
 <!-- BEGIN GENERATED: plan-facts -->
-|                          | **Starter**  | **Pro**                             |
-| ------------------------ | ------------ | ----------------------------------- |
-| Monthly                  | $7.99        | $14.99                              |
-| Annual (two months free) | $79.90       | $149.90                             |
-| Free trial               | none         | none                                |
-| Websites                 | 1            | 20                                  |
-| Members                  | 1            | 10                                  |
-| Billable events / month  | 100,000      | 1,000,000                           |
-| Analytics retention      | 90 days      | 365 days                            |
-| Session replay           | not included | 2,000 sessions/mo, 30-day retention |
-| Payment connections      | 1            | unlimited                           |
+|                                   | **Solo Lifetime**   | **Studio Lifetime**               | **Agency Lifetime**               |
+| --------------------------------- | ------------------- | --------------------------------- | --------------------------------- |
+| One-time price                    | $99.00              | $199.00                           | $399.00                           |
+| Free trial                        | none                | none                              | none                              |
+| Setup allowance                   | 1 website, 1 member | 1 website, 1 member               | 1 website, 1 member               |
+| Websites                          | 3                   | 10                                | 30                                |
+| Members                           | 1                   | 1                                 | 10                                |
+| Billable events / month           | 100,000             | 250,000                           | 500,000                           |
+| Analytics retention               | 90 days             | 180 days                          | 180 days                          |
+| Session replay                    | not included        | 100 sessions/mo, 30-day retention | 250 sessions/mo, 30-day retention |
+| Payment connections               | 1                   | unlimited                         | unlimited                         |
+| Advanced attribution              | no                  | yes                               | yes                               |
+| Consolidated multi-site reporting | no                  | no                                | yes                               |
+| Team invitations                  | no                  | no                                | yes                               |
+
+### Capacity add-ons (monthly; PROPOSED / UNVERIFIED)
+
+| Add-on               | Proposed price | Added capacity       |
+| -------------------- | -------------- | -------------------- |
+| +250k events / month | $19.00/mo      | +250,000 events/mo   |
+| +500k events / month | $29.00/mo      | +500,000 events/mo   |
+| +1M events / month   | $49.00/mo      | +1,000,000 events/mo |
+| +250 replays / month | $15.00/mo      | +250 replays/mo      |
+
+Do not create live Dodo products for these prices until measured incremental
+infrastructure cost is recorded in `docs/PRICING_ECONOMICS.md`.
+
+### Lifetime tier upgrades (one-time difference)
+
+| Upgrade                           | One-time price |
+| --------------------------------- | -------------- |
+| Solo Lifetime → Studio Lifetime   | $100.00        |
+| Solo Lifetime → Agency Lifetime   | $300.00        |
+| Studio Lifetime → Agency Lifetime | $200.00        |
 <!-- END GENERATED: plan-facts -->
 
 Qualitative differences (not limits):
 
-- Revenue attribution: first and last touch on both plans; funnels and journeys
-  on Pro.
-- Support: email on Starter; priority email on Pro.
-- Export: CSV on both; full backup on Pro.
+- Revenue attribution (first and last touch) and funnels are included on every
+  tier; advanced attribution and journeys start at Studio.
+- Consolidated multi-site reporting, team invitations, priority support, API
+  access, and full backup are Agency features in the config.
+- Session replay is available only where the generated block lists a monthly
+  replay allowance. Replay add-ons require such a plan.
 
 Why these limits:
 
-- **100k events at $7.99** is 10× DataFast's 10k at $9 and 10× Plausible's 10k
-  pageviews at $9. It is still cheap to store for 90 days.
-- **1M events at $14.99** is 10× Fathom's 100k at $15 and matches Umami Pro's
-  1M at $20 for less money. Pro's 365-day retention is bounded by the
-  retention job.
-- **Replay only on Pro** because rrweb payloads are 10–100× an event row. It
-  becomes the main upgrade reason and protects the Starter margin.
-- **20 websites on Pro** is enough for a small agency and keeps event and
-  replay storage bounded. DataFast Growth includes 30 sites; we compete on
-  revenue attribution and price, not on site count.
-- Annual at two months free is offered only because the modelled margin stays
-  above 85% at every volume tier (below).
-
-The traffic slider adds events and price together. The default tier is the
-owner-fixed $7.99 / $14.99 point; higher tiers are priced below the equivalent
-DataFast tier where a public comparison exists.
-
----
-
-## 3. Cost assumptions
-
-> **Architecture note (2026-11-12).** Production is now a self-hosted Docker
-> stack on one VPS (2 vCPU / 8 GB RAM / 100 GB disk). The Neon compute and
-> storage lines below are retained as a **managed-Postgres alternative**, not
-> the current bill. The deployed fixed cost is the VPS invoice plus
-> Resend/domain; there is no per-GB database invoice. The hard constraint is
-> the 100 GB disk: the 100-customer model already needs ~411 GB of event and
-> replay storage, so self-hosting at that scale requires a larger attached
-> volume, ClickHouse tiering, and a tested retention window. Measure the disk
-> and backup growth before selling beyond the launch cohort.
-
-| Cost             | Assumption                                                                                                                  | Source                                          |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------- |
-| App hosting      | Vercel Pro **$20/mo** including $20 usage credit; overage possible                                                          | <https://vercel.com/pricing> (2026-11-04)       |
-| Database compute | Neon Launch **$0.106/CU-hour**, 0.25 CU average ≈ **$19.35/mo** base; model uses $30/mo at 100 customers, scaling with load | <https://neon.com/pricing> (2026-11-04)         |
-| Database storage | Neon **$0.35/GB-month**                                                                                                     | same                                            |
-| Event row size   | **1 KB/event** including indexes (conservative)                                                                             | engineering assumption                          |
-| Replay payload   | **0.5 MB/session** (rrweb gzip, mixed session lengths)                                                                      | engineering assumption; measure in Phase 7      |
-| Email            | Resend Free **3,000 emails/mo** at launch; Pro **$20/mo** at 50k                                                            | <https://resend.com/pricing> (2026-11-04)       |
-| Payment fees     | Dodo **4% + $0.40** per transaction (US cards); +3% for international cards/APMs; +3% BNPL                                  | <https://dodopayments.com/pricing> (2026-11-04) |
-| Plan mix         | **70% Starter / 30% Pro**                                                                                                   | assumption; validate after launch               |
-| Blended ARPU     | 0.7 × 7.99 + 0.3 × 14.99 = **$10.09/mo**                                                                                    | derived                                         |
-| Domain           | ~$1.50/mo amortized                                                                                                         | assumption (registrar-dependent)                |
-| Support          | Founder time at launch; no salary cost modelled                                                                             | assumption                                      |
-
-Storage per customer:
-
-- Starter: 100k events × 3 months × 1 KB ≈ **0.3 GB**.
-- Pro: 1M events × 12 months × 1 KB ≈ **12.0 GB**, plus 2,000 replays ×
-  0.5 MB × 1 month ≈ **1.0 GB** → **~13.0 GB**.
-- Replay is kept 30 days; analytics 90/365 days. Old rows are deleted by the
-  retention job (Phase 7). Without deletion the model fails.
+- **One-time purchase, monthly allowances.** Event and replay allowances reset
+  on UTC calendar-month boundaries, not on a billing anniversary. There is no
+  recurring plan fee to fund recurring storage; the cost proof in §3 is
+  therefore required before live sale.
+- **Replay is bounded and excluded from the entry tier.** rrweb payloads are
+  10–100× an event row (engineering assumption from 2026-11-12, **UNVERIFIED**
+  until measured), so replay is the reason to move up a tier and must not
+  silently consume the entry price.
+- **Retention is enforced by the retention job.** The generated retention
+  values are only credible while that job runs; disk growth must be measured
+  before selling beyond the launch cohort.
+- **Upgrades are separate one-time difference products**, not prorated monthly
+  changes. There are no downgrades or downgrade credits.
+- **Add-ons are monthly** because capacity is a recurring cost. Their displayed
+  prices are proposals, not validated prices; see §3.
 
 ---
 
-## 4. Margin model
+## 3. Cost assumptions and required proof
 
-Fees = 4% of MRR + $0.40 per paying customer. Gross profit = net revenue −
-infrastructure − payment fees (support/founder time excluded).
+> **Architecture note (2026-11-12).** Production runs a self-hosted Docker
+> stack on one VPS (2 vCPU / 8 GB RAM / 100 GB disk). The Neon lines below are
+> retained as a **managed-Postgres alternative**, not the current bill. The
+> deployed fixed cost is the VPS invoice plus Resend/domain; there is no
+> per-GB database invoice. The hard constraint is the 100 GB disk. The earlier
+> 100-customer model needed ~411 GB under the retired monthly plans, so
+> self-hosting at that scale needs a larger attached volume, tiering, and a
+> tested retention window. That number is historical and is **not** proof for
+> the lifetime model.
 
-Storage at 100 customers: 70 × 0.3 + 30 × 13.0 = **411 GB** →
-**$143.85/mo** at $0.35/GB.
-At 500: 2,055 GB → **$719.25/mo**.
-At 1,000: 4,110 GB → **$1,438.50/mo**.
-At 5,000: 20,550 GB → **$7,192.50/mo**.
+| Cost             | Assumption                                                                       | Source                                          |
+| ---------------- | -------------------------------------------------------------------------------- | ----------------------------------------------- |
+| App hosting      | Vercel Pro **$20/mo** including $20 usage credit; overage possible               | <https://vercel.com/pricing> (2026-11-04)       |
+| Database compute | Neon Launch **$0.106/CU-hour**, 0.25 CU average ≈ **$19.35/mo** base             | <https://neon.com/pricing> (2026-11-04)         |
+| Database storage | Neon **$0.35/GB-month**                                                          | same                                            |
+| Event row size   | **1 KB/event** including indexes                                                 | engineering assumption; **UNVERIFIED**          |
+| Replay payload   | **0.5 MB/session** (rrweb gzip, mixed session lengths)                           | engineering assumption; **UNVERIFIED**          |
+| Email            | Resend Free **3,000 emails/mo** at launch; Pro **$20/mo** at 50k                 | <https://resend.com/pricing> (2026-11-04)       |
+| Payment fees     | Dodo **4% + $0.40** per transaction (US cards); +3% international/APMs; +3% BNPL | <https://dodopayments.com/pricing> (2026-11-04) |
+| Domain           | ~$1.50/mo amortized                                                              | assumption (registrar-dependent)                |
+| Support          | Founder time at launch; no salary cost modelled                                  | assumption                                      |
 
-| Customers | MRR     | Dodo fees | Net revenue | Neon compute | Neon storage | App + email + domain | Total cost | Gross profit | Margin    |
-| --------- | ------- | --------- | ----------- | ------------ | ------------ | -------------------- | ---------- | ------------ | --------- |
-| 100       | $1,009  | $80.36    | $928.64     | $30          | $143.85      | $23                  | $196.85    | $731.79      | **78.8%** |
-| 500       | $5,045  | $401.80   | $4,643.20   | $80          | $719.25      | $43                  | $842.25    | $3,800.95    | **81.9%** |
-| 1,000     | $10,090 | $803.60   | $9,286.40   | $150         | $1,438.50    | $43                  | $1,631.50  | $7,654.90    | **82.4%** |
-| 5,000     | $50,450 | $4,018.00 | $46,432.00  | $600         | $7,192.50    | $85                  | $7,877.50  | $38,554.50   | **83.0%** |
+The Dodo fee applies **once** to a lifetime plan or tier upgrade and **each
+month** to a capacity add-on. The effective fee for our country/card mix is
+**UNVERIFIED**; use settlement reports after the first month.
 
-Notes:
+**Required before live sale (all BLOCKED):**
 
-- The 100-customer margin is lowest because fixed app/email/domain costs are
-  spread over fewer accounts. It still clears 78%.
-- At 5,000 customers, 20.5 TB on Neon is not the right long-term store. Move
-  events to ClickHouse/object storage before that; ClickHouse Cloud lists
-  **$0.2181/unit-hour** compute and **$25.30/TB-month** storage
-  (<https://clickhouse.com/pricing>, 2026-11-04). At 20.5 TB, ClickHouse storage
-  alone is ~$519/mo, materially cheaper than Neon at this volume.
-- Payment fees dominate variable cost. International cards (+3%) reduce margin
-  by about 3 points; model them as a separate line once live.
-- Annual plans improve cash flow but do not change the monthly margin (Dodo
-  charges per transaction; the effective fee on a single annual charge is
-  lower per month).
+1. Measured infrastructure cost per million accepted billable events on the
+   deployed stack, from the R7 load window.
+2. Measured cost per 1,000 replay sessions and per GB-month of replay retention,
+   including backup growth.
+3. A recorded Dodo settlement fee for the actual one-time products.
+4. An explicit assumption, labelled as one, for how many months a lifetime
+   purchase must fund (support and fixed costs included).
 
-**Conclusion:** the owner-fixed entry prices still work with the larger event
-allowances **if** Starter has no replay and Pro retention stays at 365 days.
-Modelled margin is 78–83% across 100–5,000 customers. If replay is added to
-Starter, margin falls further because replay storage is the dominant variable.
+Until those rows are recorded, every add-on price is **PROPOSED / UNVERIFIED**
+and must not be created as a live Dodo product.
+
+---
+
+## 4. Margin status
+
+**UNVERIFIED for the lifetime model.** The 78–83% monthly margin range in the
+retired two-plan sheet does not apply to one-time revenue and is withdrawn; it
+must not be quoted.
+
+The model to fill in once §3 is measured:
+
+- net one-time revenue = one-time price − provider transaction fee;
+- monthly gross contribution = net one-time revenue ÷ assumed paid months −
+  measured monthly infrastructure cost;
+- add-on gross contribution = monthly add-on price − provider fee − measured
+  incremental capacity cost.
+
+A positive number on this formula is required before launch. No margin
+percentage is claimed here today.
 
 ---
 
@@ -172,29 +181,31 @@ Starter, margin falls further because replay storage is the dominant variable.
   running while the customer decides.
 - **After grace:** billable ingestion pauses. The dashboard, reports, exports
   and billing remain accessible. Events are **not silently deleted**.
-- **No automatic overage billing.** Overage is opt-in only, with a clear price
-  before enabling.
-- Reset at the start of each billing period (UTC). Usage is counted from
-  accepted, validated, deduplicated, non-bot events; replays are counted
-  separately.
-- Downgrades take effect at the end of the paid period. Data above the new
-  retention is deleted on the normal retention schedule, not immediately.
+- **No automatic overage billing.** Add-ons are opt-in, with a clear proposed
+  price before enabling; their prices stay labelled UNVERIFIED until §3 is
+  complete.
+- Allowances reset at the start of each UTC calendar month. Usage counts
+  accepted, validated, deduplicated, non-bot events; replays count separately.
+- A lifetime tier upgrade takes effect after its one-time payment is confirmed.
+  A cancelled monthly add-on keeps its capacity until the add-on period ends;
+  lifetime plans have no cancellation period.
 
 ---
 
-## 6. Open questions
+## 6. Open questions and blockers
 
-- **UNVERIFIED:** DataFast's exact price at 100k/500k events (the page's
-  animated counter did not render; the $9/$19 entry values are from the
-  official markup). Re-check before publishing comparison pages.
-- **UNVERIFIED:** Talivia Cloud's post-founding standard pricing. The page only
-  states "standard event-based pricing" after 12 months.
-- **UNVERIFIED:** Dodo's effective fee for our customer mix (country/card mix).
-  Use actual settlement reports after the first month.
-- **UNVERIFIED:** real replay bytes/session and events/customer. Phase 7 must
-  measure and replace the 0.5 MB / 1 KB assumptions.
-- **UNVERIFIED:** Resend free-tier adequacy once verification + usage emails are
-  enabled; 3,000/mo may be tight at 1,000 customers.
+- **BLOCKED:** Dodo API key, webhook secret, product IDs, and the caller IP
+  allowlist. Without them no checkout can be verified (`docs/PLATFORM_BILLING.md`).
+- **BLOCKED:** measured infrastructure cost for add-on prices (§3).
+- **UNVERIFIED:** whether the existing `billing:setup-dodo` tooling still
+  targets the retired traffic-tier products; do not run `--apply` in live mode
+  until it is updated and re-checked.
+- **UNVERIFIED:** DataFast's exact price at 100k/500k events (the animated
+  counter did not render; the $9/$19 entry values are from official markup).
+- **UNVERIFIED:** Talivia Cloud's post-founding standard pricing.
+- **UNVERIFIED:** real replay bytes/session, events/customer, and disk growth.
+- **UNVERIFIED:** Resend free-tier adequacy once verification + usage emails
+  are enabled; 3,000/mo may be tight at 1,000 customers.
 
 ---
 

@@ -10,16 +10,13 @@
   --rl-blush-soft: var(--accent-text-strong);
   --rl-danger: var(--status-error-text);
 
+  position: relative;
+  isolation: isolate;
   display: flex;
   flex-direction: column;
   min-height: 100dvh;
   background-color: var(--rl-canvas);
-  background-image:
-    radial-gradient(900px 500px at 50% -10%, var(--rl-app-glow), transparent 65%),
-    radial-gradient(circle, var(--rl-app-dot) 0.55px, transparent 1.1px);
-  background-size:
-    auto,
-    var(--rl-app-dot-size) var(--rl-app-dot-size);
+  background-image: radial-gradient(900px 500px at 50% -10%, var(--rl-app-glow), transparent 65%);
   color: var(--rl-fg);
   font-family: var(--font-family), Inter, ui-sans-serif, system-ui, sans-serif;
   letter-spacing: -0.01em;
@@ -36,9 +33,12 @@
   inset: 0;
   z-index: 80;
   min-height: 100dvh;
+  overflow-y: auto;
 }
 
 .loading {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -58,6 +58,8 @@
  * top-left, no heavy chrome. The step count is the only extra affordance.
  */
 .header {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -107,15 +109,58 @@
   gap: 12px;
 }
 
-.stepMeta {
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepperItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   color: var(--rl-muted-fg);
   font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.stepperItemActive {
+  color: var(--rl-fg);
+}
+
+.stepperCheck {
+  flex: none;
+  color: var(--rl-blush);
+}
+
+.stepperDot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--rl-muted-fg) 45%, transparent);
+}
+
+.stepperItemActive .stepperDot {
+  background: var(--rl-blush);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--rl-blush) 22%, transparent);
+}
+
+.stepperLabel {
+  font-weight: 500;
+}
+
+.stepperOptional {
+  color: var(--rl-muted-fg);
+  font-weight: 400;
 }
 
 .body {
+  position: relative;
+  z-index: 1;
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -132,8 +177,187 @@
   animation: stepForward 320ms ease-in-out both;
 }
 
+/* The tracker step holds a code card, so it gets a wider column than the
+ * single-field website and payment steps. */
+.stepPanel[data-step="tracker"] {
+  width: min(560px, 100%);
+  max-height: 100%;
+  min-height: 0;
+}
+
+/*
+ * The tracker step fills exactly one viewport. The page itself never scrolls;
+ * the install prompt is the only scrollable surface, so the status line and the
+ * continue button stay pinned in view while a long prompt scrolls inside its
+ * box.
+ */
+.viewportLocked {
+  height: 100dvh;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.viewportLocked.embedded {
+  overflow: hidden;
+}
+
+.viewportLocked .body {
+  min-height: 0;
+}
+
+.viewportLocked .card {
+  min-height: 0;
+}
+
+.stepPanel[data-step="tracker"] .card {
+  max-height: 100%;
+}
+
+.stepPanel[data-step="tracker"] .form {
+  flex: 1;
+  min-height: 0;
+}
+
+/* Only the prompt reveal shrinks; the status and button keep their height. */
+.stepPanel[data-step="tracker"] .form > .reveal:first-child {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.stepPanel[data-step="tracker"] .agentCard {
+  flex: 1;
+  min-height: 0;
+}
+
+.stepPanel[data-step="tracker"] .agentCodeBox {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-height: 0;
+}
+
+.stepPanel[data-step="tracker"] .agentPrompt {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+}
+
+/* constrain the payments step card to the viewport so the page stays
+  non-scrollable and the card fits within the viewable area. */
+.stepPanel[data-step="payments"] {
+  width: min(720px, 100%);
+  max-height: 100%;
+  min-height: 0;
+  gap: 12px;
+}
+
+.stepPanel[data-step="payments"] .card {
+  flex: 1;
+  min-height: 0;
+  padding: 16px;
+  gap: 12px;
+  overflow: hidden;
+}
+
+/* two-column layout: providers on the left, form on the right */
+.paymentColumns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr);
+  gap: 12px;
+  align-items: stretch;
+  min-height: 0;
+}
+
+.paymentColumns > * {
+  min-height: 0;
+}
+
+.stepPanel[data-step="payments"] .providerGrid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  align-content: start;
+}
+
+.stepPanel[data-step="payments"] .providerPanel {
+  border-top: none;
+  padding-top: 0;
+  border-left: 1px solid var(--rl-border);
+  padding-left: 12px;
+}
+
+/* shrink the provider cards to keep the grid compact */
+.stepPanel[data-step="payments"] .providerCard {
+  min-height: 64px;
+  padding: 8px;
+  gap: 3px;
+}
+
+.stepPanel[data-step="payments"] .providerName {
+  font-size: 11px;
+}
+
+.stepPanel[data-step="payments"] .providerBlurb {
+  font-size: 9px;
+  line-height: 1.3;
+}
+
+.stepPanel[data-step="payments"] .providerPanel {
+  padding-top: 10px;
+  gap: 10px;
+}
+
+.stepPanel[data-step="payments"] .fieldStack {
+  gap: 10px;
+}
+
+.stepPanel[data-step="payments"] .form {
+  flex: 1;
+  min-height: 0;
+  gap: 12px;
+  overflow: auto;
+}
+
+/* allow inner form fields to scroll within their constrained card */
+.stepPanel[data-step="payments"] .form > * {
+  min-height: 0;
+}
+
+.stepPanel[data-step="payments"] .actions {
+  gap: 8px;
+}
+
+.stepPanel[data-step="payments"] .actions .primary,
+.stepPanel[data-step="payments"] .actions .secondary {
+  min-height: 34px;
+}
+
+.stepPanel[data-step="payments"] .inlineNote {
+  font-size: 10px;
+  line-height: 1.4;
+}
+
 .backward {
   animation-name: stepBackward;
+}
+
+/*
+ * One bordered card per step. The step copy and controls live inside it
+ * instead of floating on the canvas; the globe background behind the card is
+ * unchanged.
+ */
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  width: 100%;
+  padding: 24px;
+  border: 1px solid var(--rl-border);
+  border-radius: 14px;
+  background:
+    linear-gradient(180deg, var(--rl-panel-sheen) 0, transparent var(--rl-panel-sheen-height)),
+    var(--rl-card);
 }
 
 .heading {
@@ -647,6 +871,8 @@
 }
 
 .footer {
+  position: relative;
+  z-index: 1;
   display: flex;
   align-items: center;
   justify-content: flex-start;
@@ -677,6 +903,345 @@
   border-color: var(--border-strong);
   background: var(--surface-subtle-hover);
   color: var(--rl-fg);
+}
+
+/* Simple install card: one script, one copy action, one guide link. */
+.installCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--rl-border);
+  border-radius: 12px;
+  background: var(--rl-card);
+}
+
+.installTabs {
+  display: flex;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid var(--rl-border);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.installTabs::-webkit-scrollbar {
+  display: none;
+}
+
+.installTab {
+  flex: none;
+  padding: 5px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--rl-muted-fg);
+  font: inherit;
+  font-size: 11px;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color 160ms ease,
+    background 160ms ease,
+    border-color 160ms ease;
+}
+
+.installTab:hover {
+  color: var(--rl-fg);
+}
+
+.installTabActive {
+  border-color: var(--rl-border);
+  background: var(--rl-card);
+  color: var(--rl-fg);
+}
+
+.installTabBadge {
+  margin-left: 5px;
+  padding: 0 4px;
+  border-radius: 4px;
+  background: color-mix(in srgb, var(--rl-blush) 18%, transparent);
+  color: var(--rl-blush-soft);
+  font-size: 8px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.installSoon {
+  margin: 0;
+  padding: 14px;
+  border: 1px dashed var(--rl-border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+  color: var(--rl-muted-fg);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.installInlineButton {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--rl-blush-soft);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.installInlineButton:hover {
+  color: var(--rl-fg);
+}
+
+.installHelper {
+  margin: 0;
+  color: var(--rl-muted-fg);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.installCode {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--surface-subtle);
+  color: var(--rl-fg);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+}
+
+.installLink {
+  color: var(--rl-blush-soft);
+  text-decoration: none;
+}
+
+.installLink:hover {
+  color: var(--rl-fg);
+  text-decoration: underline;
+}
+
+.installCodeBox {
+  position: relative;
+  border: 1px solid var(--rl-border);
+  border-radius: 10px;
+  background: var(--surface-subtle);
+}
+
+.installCopy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--rl-border);
+  border-radius: 6px;
+  background: var(--rl-card);
+  color: var(--rl-fg);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.installCopy:hover {
+  border-color: color-mix(in srgb, var(--rl-blush) 45%, var(--rl-border));
+  background: color-mix(in srgb, var(--rl-blush) 8%, var(--rl-card));
+}
+
+.installSnippet {
+  margin: 0;
+  padding: 14px 72px 14px 14px;
+  overflow-x: auto;
+  color: var(--text-strong, var(--rl-fg));
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.installGuideRow {
+  margin: 0;
+  color: var(--rl-muted-fg);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.installStatus {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--rl-muted-fg);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.installStatusDot {
+  --dot-color: var(--status-error);
+
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--dot-color);
+  animation: statusBeep 1.4s ease-in-out infinite;
+}
+
+.installStatus[data-installed="true"] {
+  color: var(--rl-fg);
+}
+
+.installStatus[data-installed="true"] .installStatusDot {
+  --dot-color: var(--status-success);
+}
+
+@keyframes statusBeep {
+  0%,
+  100% {
+    opacity: 1;
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--dot-color) 55%, transparent);
+  }
+
+  50% {
+    opacity: 0.45;
+    box-shadow: 0 0 0 4px color-mix(in srgb, var(--dot-color) 0%, transparent);
+  }
+}
+
+/* Agent install card: one prompt instead of tabs and snippets. */
+.agentCard {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--rl-card);
+}
+
+.agentLead {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  text-align: center;
+}
+
+.agentLeadText {
+  margin: 0;
+  color: var(--rl-fg);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.agentLogos {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--rl-muted-fg);
+}
+
+.agentLogoItem {
+  display: inline-flex;
+}
+
+.agentLogo {
+  width: 18px;
+  height: 18px;
+}
+
+.agentCodeBox {
+  overflow: hidden;
+  border: 1px solid #1c1c1f;
+  border-radius: 10px;
+  background: #08080a;
+}
+
+.agentCodeHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 8px 7px 12px;
+  border-bottom: 1px solid #1c1c1f;
+}
+
+.agentCodeLabel {
+  color: #8a8a93;
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.agentCopy {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 1px solid var(--rl-border);
+  border-radius: 6px;
+  background: var(--rl-card);
+  color: var(--rl-fg);
+  font: inherit;
+  font-size: 10px;
+  cursor: pointer;
+  transition:
+    border-color 160ms ease,
+    background 160ms ease;
+}
+
+.agentCopy:hover {
+  border-color: color-mix(in srgb, var(--rl-blush) 45%, var(--rl-border));
+  background: color-mix(in srgb, var(--rl-blush) 8%, var(--rl-card));
+}
+
+.agentPrompt {
+  max-height: min(300px, 42dvh);
+  margin: 0;
+  padding: 12px;
+  overflow: auto;
+  color: #e8e8ea;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: break-word;
+  overscroll-behavior: contain;
+}
+
+.agentFallback {
+  margin: 8px 0 0;
+  color: var(--rl-muted-fg);
+  font-size: 10.5px;
+  line-height: 1.5;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 @keyframes spin {
@@ -725,8 +1290,22 @@
     padding-right: 20px;
   }
 
+  .stepper {
+    gap: 10px;
+  }
+
+  /* Keep only the current step's label on small screens; the dots still
+   * show position, and aria-current names the active step. */
+  .stepperItem:not(.stepperItemActive) .stepperLabel {
+    display: none;
+  }
+
   .body {
     padding: 24px 20px 40px;
+  }
+
+  .card {
+    padding: 20px;
   }
 
   .photoRow {
@@ -739,11 +1318,34 @@
   }
 }
 
+/* Very short windows (landscape phones) cannot fit the card without clipping
+ * the button, so the page may scroll there instead. */
+@media (max-height: 560px) {
+  .viewportLocked {
+    height: auto;
+    overflow-y: auto;
+  }
+
+  .stepPanel[data-step="tracker"] .agentPrompt {
+    max-height: min(240px, 42dvh);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .stepPanel,
   .backward,
   .heading,
   .reveal {
+    animation: none;
+  }
+
+  .installTab,
+  .installCopy,
+  .agentCopy {
+    transition: none;
+  }
+
+  .installStatusDot {
     animation: none;
   }
 }

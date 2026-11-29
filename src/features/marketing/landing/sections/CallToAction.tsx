@@ -4,6 +4,7 @@ import Image from 'next/image';
 import { ArrowRight as ArrowRightIcon, Check as CheckIcon } from '@/components/icons';
 import { Parallax } from '../motion/Parallax';
 import { Reveal } from '../motion/Reveal';
+import { ScrollFloat } from '../motion/ScrollFloat';
 
 export function CallToAction() {
   const scrollToHero = () => {
@@ -55,13 +56,20 @@ export function CallToAction() {
           <div className="relative z-10 flex flex-col items-start justify-between gap-8 lg:flex-row lg:items-center">
             <div className="max-w-xl">
               <p className="lp-eyebrow-pink">Start today</p>
-              <h2 className="lp-display mt-3 text-3xl sm:text-4xl md:text-5xl">
+              <ScrollFloat
+                as="h2"
+                containerClassName="lp-display mt-3 text-3xl sm:text-4xl md:text-5xl"
+              >
                 Your revenue story is <span className="lp-mark">one script tag</span> away
-              </h2>
-              <p className="mt-4 max-w-md text-sm/6 text-lp-fg-muted">
+              </ScrollFloat>
+              <ScrollFloat
+                as="p"
+                splitBy="words"
+                containerClassName="mt-4 max-w-md text-sm/6 text-lp-fg-muted"
+              >
                 Connect your site and your payment provider. See which channels create paying
                 customers before you spend again on the wrong ones.
-              </p>
+              </ScrollFloat>
             </div>
 
             <div className="flex w-full shrink-0 flex-col items-start gap-3 lg:w-auto lg:items-end">
@@ -86,7 +94,7 @@ export function CallToAction() {
 
               <p className="inline-flex items-center gap-1.5 font-mono text-[10px] tracking-[0.06em] text-lp-fg-muted uppercase">
                 <CheckIcon className="size-3 text-emerald-600" strokeWidth={3} aria-hidden="true" />
-                No charge until you choose a plan · cancel anytime
+                No charge until you choose a plan · one-time purchase
               </p>
             </div>
           </div>

@@ -1,9 +1,9 @@
 import { z } from 'zod';
+import { getRevenueJourneyReport } from '@/features/analytics/server/queries/revenueJourney';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { withDateRange } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
-import { getRevenueJourneyReport } from '@/features/analytics/server/queries/revenueJourney';
 
 function getDateRange(query: Record<string, any>) {
   return {
