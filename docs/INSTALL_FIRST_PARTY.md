@@ -122,6 +122,16 @@ File: `functions/_tartly/[[path]].ts`
 
 The Pages Function exports `onRequest` and reads the path from the request URL.
 
+## Common failures and fixes
+
+| Symptom                                                   | Cause                                                                                                                                           | Fix                                                                                                                                                   |
+| --------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `/_tartly/script.js` returns 502 "Upstream unavailable"   | The proxy upstream is unreachable, most often because `TARTLY_ORIGIN` is still `http://localhost:3000` (a dev value) in a production deployment | Set `TARTLY_ORIGIN` to the production Tartly origin (`https://tartly.in`) in the deployment environment and redeploy; never ship a localhost upstream |
+| `POST /_tartly/api/send` returns 400 "Website not found." | The website ID is not registered on this Tartly instance (for example it was created only in local dev)                                         | Register the site in Tartly, copy the production website ID into the snippet, redeploy; do not reuse a local-only ID in production                    |
+| `/_tartly/script.js` returns 404                          | The route file path is wrong                                                                                                                    | Use `app/%5Ftartly/[...path]/route.ts` (note the `%5F`)                                                                                               |
+| `window.talivia` is undefined                             | The tracker was imported or bundled, so `document.currentScript` is null                                                                        | Use an external classic script tag or `next/script` in the root layout; never `import` it                                                             |
+| Duplicate pageviews                                       | A manual `window.talivia.track()` runs on navigation                                                                                            | Remove it; automatic tracking is already on                                                                                                           |
+
 ## Caveats
 
 ### IP address and geo

@@ -2,39 +2,44 @@
 
 Audit basis: `improve-animations`, commits `fb71c67`, `8500206`, `8e8c173`.
 
-| #   | Title                                                    | Severity | Status |
-| --- | -------------------------------------------------------- | -------- | ------ |
-| 001 | Extend the pinned feature story to tablet, stable swap   | MEDIUM   | DONE   |
-| 002 | Add a URL CTA immediately after the feature story        | MEDIUM   | DONE   |
-| 003 | Attribution figure: labelled, cumulative merge           | MEDIUM   | DONE   |
-| 004 | Remove the false clickable lift from process cards       | MEDIUM   | DONE   |
-| 005 | Put the process hover on one 200ms beat                  | MEDIUM   | DONE   |
-| 006 | Keep colour feedback under reduced motion                | LOW      | DONE   |
-| 007 | Delete the photo's hover filter transition               | LOW      | DONE   |
-| 008 | Grow the revenue bars once on reveal                     | LOW      | DONE   |
-| 009 | Revenue callout: one outline ending in an arrow          | MEDIUM   | DONE   |
-| 010 | Feature section: leaner copy, line-only figures          | MEDIUM   | DONE   |
-| 011 | Feature story rail progress tracks each step segment     | HIGH     | DONE   |
-| 012 | Feature story stage swap is wired and animated           | HIGH     | DONE   |
-| 013 | Feature story body reveal uses compositor-only motion    | MEDIUM   | DONE   |
-| 014 | Figure bubble reposition uses landing motion token       | LOW      | TODO   |
-| 015 | Tune landing reveal duration to a crisper budget         | LOW      | TODO   |
-| 016 | Feature stage: restore the crossfade the panels promised | HIGH     | DONE   |
-| 017 | Feature stage: take the white card off the diagrams      | MEDIUM   | DONE   |
-| 019 | FAQ rows: canvas-coloured, no icon, no orange open state | MEDIUM   | DONE   |
-| 020 | Finish the FAQ answer animation deletion                 | MEDIUM   | DONE   |
-| 021 | Hero preview fills move on the compositor                | HIGH     | DONE   |
-| 022 | Hero preview reduced motion keeps feedback               | MEDIUM   | DONE   |
-| 023 | Journey rail fill tracks scroll 1:1                      | MEDIUM   | DONE   |
-| 024 | Typewriter ticks stop re-rendering the hero demo         | HIGH     | DONE   |
-| 025 | Add press feedback to the two pressable controls         | LOW      | DONE   |
-| 026 | Marquee does not paint before reduced-motion is known    | MEDIUM   | DONE   |
-| 027 | Landing easing curves live in tokens                     | LOW      | DONE   |
-| 028 | Hero fold stops forcing layout on every pointermove      | HIGH     | DONE   |
-| 029 | Capability marquee pauses while offscreen                | MEDIUM   | DONE   |
-| 030 | Process drawer reveal moves off the layout path          | MEDIUM   | DONE   |
-| 031 | Reduced-motion changes reach Lenis live                  | LOW      | DONE   |
-| 032 | Navbar easing uses the landing motion token              | LOW      | DONE   |
+| #   | Title                                                      | Severity | Status |
+| --- | ---------------------------------------------------------- | -------- | ------ |
+| 001 | Extend the pinned feature story to tablet, stable swap     | MEDIUM   | DONE   |
+| 002 | Add a URL CTA immediately after the feature story          | MEDIUM   | DONE   |
+| 003 | Attribution figure: labelled, cumulative merge             | MEDIUM   | DONE   |
+| 004 | Remove the false clickable lift from process cards         | MEDIUM   | DONE   |
+| 005 | Put the process hover on one 200ms beat                    | MEDIUM   | DONE   |
+| 006 | Keep colour feedback under reduced motion                  | LOW      | DONE   |
+| 007 | Delete the photo's hover filter transition                 | LOW      | DONE   |
+| 008 | Grow the revenue bars once on reveal                       | LOW      | DONE   |
+| 009 | Revenue callout: one outline ending in an arrow            | MEDIUM   | DONE   |
+| 010 | Feature section: leaner copy, line-only figures            | MEDIUM   | DONE   |
+| 011 | Feature story rail progress tracks each step segment       | HIGH     | DONE   |
+| 012 | Feature story stage swap is wired and animated             | HIGH     | DONE   |
+| 013 | Feature story body reveal uses compositor-only motion      | MEDIUM   | DONE   |
+| 014 | Figure bubble reposition uses landing motion token         | LOW      | TODO   |
+| 015 | Tune landing reveal duration to a crisper budget           | LOW      | TODO   |
+| 016 | Feature stage: restore the crossfade the panels promised   | HIGH     | DONE   |
+| 017 | Feature stage: take the white card off the diagrams        | MEDIUM   | DONE   |
+| 019 | FAQ rows: canvas-coloured, no icon, no orange open state   | MEDIUM   | DONE   |
+| 020 | Finish the FAQ answer animation deletion                   | MEDIUM   | DONE   |
+| 021 | Hero preview fills move on the compositor                  | HIGH     | DONE   |
+| 022 | Hero preview reduced motion keeps feedback                 | MEDIUM   | DONE   |
+| 023 | Journey rail fill tracks scroll 1:1                        | MEDIUM   | DONE   |
+| 024 | Typewriter ticks stop re-rendering the hero demo           | HIGH     | DONE   |
+| 025 | Add press feedback to the two pressable controls           | LOW      | DONE   |
+| 026 | Marquee does not paint before reduced-motion is known      | MEDIUM   | DONE   |
+| 027 | Landing easing curves live in tokens                       | LOW      | DONE   |
+| 028 | Hero fold stops forcing layout on every pointermove        | HIGH     | DONE   |
+| 029 | Capability marquee pauses while offscreen                  | MEDIUM   | DONE   |
+| 030 | Process drawer reveal moves off the layout path            | MEDIUM   | DONE   |
+| 031 | Reduced-motion changes reach Lenis live                    | LOW      | DONE   |
+| 032 | Navbar easing uses the landing motion token                | LOW      | DONE   |
+| 033 | Hero hand-drawn strokes draw slower, as one line           | MEDIUM   | DONE   |
+| 034 | Whole hero headline follows the pointer tilt               | MEDIUM   | DONE   |
+| 035 | Feature rail: no grey line or SVG underline, one highlight | MEDIUM   | DONE   |
+| 036 | Report-tour cards keep a fixed, unclipped hover highlight  | MEDIUM   | DONE   |
+| 037 | Integrations: flat surface, extra copy removed             | LOW      | DONE   |
 
 Executed 2026-11-20 on commit `fb71c67` + working tree; verified by biome
 format/lint, PostCSS parse, a Tailwind CLI compile, `tsc --noEmit`, and 74
@@ -401,3 +406,76 @@ static verification was available in this session. No plans were executed and
 - **Scope**: 032 executed in place, on the dirty working tree (no worktree/branch/commit). Only `Navbar.tsx` was edited; the reviewed diff is exactly two `ease-[cubic-bezier(0.16,1,0.3,1)]` → `ease-(--lp-ease)` substitutions at lines 87 and 146. Plans 014 and 015 were NOT executed.
 - **Mechanical**: `pnpm exec biome check src/features/marketing/landing/Navbar.tsx` exit 0 (pre-existing `biome.json:18` deprecation notice only). `pnpm exec tsc --noEmit --pretty false` exit 0. `NODE_ENV=test pnpm exec vitest run src/features/marketing/landing/navScrollState.test.ts` → 8 passed / 0 failed. `rg 'cubic-bezier' src/features/marketing/landing/Navbar.tsx` → no matches. Not run by constraint: `pnpm gate`, full suite, install, build.
 - **UNVERIFIED**: emitted CSS (`transition-timing-function: var(--lp-ease)`) and all feel checks (desktop scroll in/out, 390px mobile drawer, live reduced-motion toggle, 10% Animations playback) need a human with the dev server and a CSS build.
+
+## Owner-directed landing pass — 2026-11-25, commit `ca2c957`
+
+Owner request, handled as one `plan <description>` batch: slow the hero's orange
+strokes, make the whole headline follow the pointer tilt, replace the feature
+rail's grey line + SVG underline with one moving highlight, stop the report-tour
+cards from popping and clipping their top border, and flatten the integrations
+surface while removing the extra snippet copy. Plans 033–037.
+
+| #   | Severity | Finding                                                                                                                                    |
+| --- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
+| 033 | MEDIUM   | The swirl is a rectangular `clip-path` wipe (1500ms) and the demo arrow has an 870ms dead gap before its head lands (240ms).               |
+| 034 | MEDIUM   | `refoldRadius: 140` moves only the characters under the cursor; the rest of the headline stays flat and the field snaps at the radius.     |
+| 035 | MEDIUM   | The feature story draws a grey rail + orange `scaleY` fill and an animated SVG underline, while a 3px/5.6rem marker sits beside each step. |
+| 036 | MEDIUM   | `.lp-card-lift:hover` translates the card up/left inside an overflow-clipped marquee, so the top/left border is cut off.                   |
+| 037 | LOW      | The integrations manifest is a white `bg-lp-card` plate with a snippet bar and two footer sentences.                                       |
+
+**Order / dependencies:** 033 and 034 share `HeroSection.tsx` (fold props vs.
+stroke path), 033 and 036 share `landing.css` (different blocks), 035 owns
+`journey/*`, 037 owns `StackSection.tsx`. They were applied sequentially in the
+order 033 → 037. No plan hit a drift clause.
+
+**Respected / not re-reported:**
+
+- `plans/README.md:92-100` — one-time first-load drawings are the rare tier, so
+  2200/1750ms draw durations are deliberate, not a duration finding.
+- Plan 028's cached fold rect is untouched: `aim()` still reads `cachedBox` and
+  never adds a per-frame `getBoundingClientRect()`.
+- `lp-attention`, the 500ms unmounted rail fill, and process entrance timings
+  remain accepted decisions.
+- The integrations closing paragraph ("Script tag integration only…") stays: it
+  is the honest disclosure required by the project rules and was not in the
+  owner's removal list.
+
+### Execution record — 2026-11-25 (033–037)
+
+Applied in place on the clean working tree at `ca2c957`; no branch, worktree,
+commit, install, lint, build, or full test run (owner asked to keep the machine
+light — 1.9 GiB RAM available, Next dev server already running).
+
+- **033** `HeroSection.tsx` + `landing.css`: added `--lp-draw`, kept the
+  underline's clip-path wipe but slowed it to 2200ms on `--lp-draw`, retimed the
+  note (label 1180ms, shaft 1750ms at 1350ms, head 380ms at 3020ms), and renamed
+  the note's dash keyframe to `lp-stroke-draw`. A first attempt replaced the
+  underline with a dash reveal; the owner rejected it and the wipe was restored
+  (see plan 033's correction note).
+- **034** `FoldText.tsx` + `HeroSection.tsx`: added `refoldFloor` (default 0),
+  replaced the binary `near` gate with a soft edge ring, and set the hero to
+  `refoldRadius: 180`, `refoldAngle: 32`, `refoldFloor: 0.42`.
+- **035** `RevenueJourney.tsx` + `journey.css`: deleted the head-underline SVG,
+  the grey rail track and its fill; added one `.rj-step-highlight` (2px ×
+  3.6rem) translated to the active step inside the existing scroll frame.
+- **036** `landing.css`: removed the hover `translate`, hard offset shadow and
+  `:active` retract from `.lp-card-lift`; hover is now border + background +
+  inset ring at 160ms.
+- **037** `StackSection.tsx` + `landing.css`: removed both `bg-lp-card`
+  surfaces (the lanes keep `bg-lp-canvas` so the `gap-px` divider still cuts),
+  the snippet bar, the two lane footers and the dead `.stack-socket-pip` rule;
+  kept the hairline grid, tiles, guide link and closing disclosure.
+
+**Light mechanical verification (no lint/build/tests):** PostCSS parses
+`landing.css` and `journey.css`; esbuild parses the four edited TSX files;
+`rg` finds no stale `rj-head-underline|rj-rail-line|rj-rail-fill|rj-ink-in|
+lp-mark-swirl-wipe|lp-note-draw|stack-socket-pip|lp-card-lift:active` references.
+One remaining `custom-code area` match is a source comment in `StackSection.tsx`,
+not rendered copy.
+
+**UNVERIFIED:** every feel check in plans 033–037. No browser is connected to
+this session, and `pnpm gate` / the landing vitest file were deliberately not
+run to keep the machine under its memory ceiling. A human must confirm: the
+slower draw sequence at ≥1440px, the full-headline tilt, the travelling feature
+highlight at ≥1024px and on mobile, the unclipped card hover, and the flat
+integrations surface.

@@ -376,3 +376,35 @@ Rules:
   `/tmp/opencode/pricing-mobile.png` is UNVERIFIED because this model could
   not inspect image content.
 - [x] A scoped local commit follows this record; no push, pull request or CI run was made.
+
+## 13. Feature gate record — 2026-11-30 pricing headline copy
+
+- [x] Architecture: changes stay in `src/features/marketing/landing`. Shared
+  copy is centralized in `pricingCopy.ts` and consumed by the landing band and
+  `/pricing`. No route, handler, service, schema, dependency or new
+  infrastructure changed. REST, OpenAPI and pagination are N/A because no
+  endpoint was touched.
+- [x] Validation/data and security/tenancy: N/A because this is static
+  marketing copy with no request input, tenant-owned data, authentication,
+  secret, provider credential or mutation. No plan limit or price is
+  hardcoded; all figures still come from `src/lib/plans.ts`.
+- [x] Reliability/operations and scale/cost: N/A because no network call,
+  query, cache, worker, storage or ingestion path changed. The existing
+  one-shot `ScrollFloat` animator is reused with no second observer or package.
+  The 1M-RPS stages remain unchanged with the same measured triggers.
+- [x] Accessibility: heading levels stay h2 in the band and h1 on `/pricing`;
+  `ScrollFloat` retains one non-split screen-reader copy with the exact
+  accessible name; explicit line breaks are present in that copy as well as in
+  the visual text.
+- [x] Tests: 3 pricing files / 31 tests passed in the targeted run; full
+  `pnpm gate` exit 0 with 246 test files / 1299 passed / 1 skipped, format,
+  lint, typecheck, docs, deploy smoke and a 111s production build. Exact output
+  is in `docs/PHASES.md` and `/tmp/opencode/gate-pricing-headline.log`.
+- [x] History: `docs/PHASES.md` has the dated proof, caveats and next step.
+- [ ] Browser visual QA of the two headings at 390, 768 and 1440 px is
+  **UNVERIFIED**: no browser session was opened in this slice. Human action:
+  inspect `/#pricing` and `/pricing` and confirm the two intentional line
+  breaks and no horizontal overflow.
+- [ ] No commit, push or PR was made: the working tree holds extensive
+  pre-existing work and the scoped files contain earlier uncommitted pricing
+  edits. Human action: stage only this slice once the tree is clean.

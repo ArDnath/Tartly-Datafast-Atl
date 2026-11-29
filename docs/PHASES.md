@@ -4532,3 +4532,103 @@ Blocked and UNVERIFIED:
 Next step: visually review the saved screenshots, commit only the scoped
 lifetime-plan changes, push and open a PR. Live R4 proof needs Dodo test
 credentials/product IDs/IP allowlist and the add-on cost proof.
+
+## 2026-11-29 — pricing card layout and proportions (uncommitted)
+
+Built:
+
+- `#pricing` on the landing page and `/pricing` now render the three plan cards
+  as siblings in one flex row at `md` / `lg`, with single-column stacking on
+  small screens. `PricingPlans` is shared by both surfaces.
+- Capacity add-ons moved out of the landing pricing band into `#faq` and remain
+  on `/pricing` outside `[data-pricing-row]`, via the shared `CapacityAddOns`
+  component sourced from `src/lib/plans.ts`.
+- Applied a better-ui proportion pass: card wrappers use `self-stretch` so all
+  three cards share equal height; row width widened to `max-w-7xl` (page shell
+  on `/pricing` widened to match); landing feature lists become two columns at
+  `lg` with borderless rows; spacing and card padding normalised to the 8px
+  rhythm; price/CTA sizing keeps cards from overflowing.
+
+Verification (exact commands run, results):
+
+- `pnpm exec vitest run src/features/marketing/landing/sections/PricingPlans.test.tsx src/features/marketing/landing/PricingPage.test.tsx src/features/marketing/landing/LandingPage.test.tsx` → 3 files, 29 tests passed.
+- `pnpm exec tsc --noEmit` → PASS. `pnpm exec biome format` and `pnpm exec biome lint` on the seven changed files → PASS (no fixes).
+- Browser QA with `agent-browser` on the Turbopack dev server at 1440×900:
+  landing cards 350×654 each, `/pricing` cards 364×558 each, all equal-height
+  and side by side; add-ons absent from landing `#pricing`, present in `#faq`,
+  and outside the card row on `/pricing`. At 390×844 cards stack in one column
+  with no horizontal overflow (`document.documentElement.scrollWidth` 375).
+  Screenshot captured at `/tmp/opencode/pricing-probe.png` but not visually
+  inspected by this model.
+
+Caveats:
+
+- Full `pnpm gate` and production build were not rerun in this session; a
+  webpack dev/build attempt hit an unrelated `zlib` bundle error from
+  `@clickhouse/client` via `src/instrumentation.ts`, and a later webpack build
+  was cancelled. Turbopack dev served both pages at HTTP 200.
+- No commit, push, or PR was made. The working tree contains extensive
+  pre-existing unrelated changes; only the scoped pricing files were touched.
+- Human visual review of the screenshots is UNVERIFIED.
+
+Next step: run `pnpm gate` on a stable tree, visually review the cards, then
+commit the scoped pricing files only.
+
+## 2026-11-29 — hydration error traced to stale client chunk
+
+Investigated the console warning "A tree hydrated but some attributes of the
+server rendered HTML didn't match the client properties" on the pricing cards.
+
+Root cause (verified, not guessed): the browser was executing a stale compiled
+client bundle. `src/features/marketing/landing/sections/PricingPlans.tsx` was
+rewritten at 23:37, but the last `.next` build was 23:22 and its chunks still
+contained the pre-change markup (`max-w-5xl`, `h-full min-w-0 flex-1`,
+`p-5 md:p-6 xl:p-7`, `mt-5 py-5`). The server rendered the current source
+(`max-w-7xl`, `self-stretch`, `p-6`, `mt-6 py-6`), so only the client side of
+the reported diff matched the old bundle. No `typeof window`, `Date.now()`,
+locale formatting, or invalid nesting was involved.
+
+Fix and verification:
+
+- Removed `.next` and started a clean Turbopack dev server on port 3000.
+- Fresh chunks contain only the current classes; no `max-w-5xl flex-col gap-4`
+  remains in `.next`.
+- Browser QA with `agent-browser`: `/` and `/pricing` both returned HTTP 200;
+  console showed only Fast Refresh/HMR logs, with no hydration warning and no
+  page errors. Sessions and the dev server were stopped afterwards.
+- `pnpm exec vitest run src/features/marketing/landing/sections/PricingPlans.test.tsx src/features/marketing/landing/PricingPage.test.tsx` → 2 files, 7 tests passed.
+
+No source change was needed; the remedy for a recurrence is a hard refresh, or
+`rm -rf .next` plus a dev-server restart if the warning survives it. No commit,
+push, or PR was made; the working tree still holds extensive unrelated changes.
+
+## 2026-11-30 — shorter pricing headline on the landing page and `/pricing`
+
+- Replaced the "Simple pricing" band heading with the owner's two statement
+  headline: "Buy it once. Keep it for life." The growth objection stays in the
+  subheadline, which already states there is no monthly plan fee and that
+  capacity is added only when needed.
+- Copy lives in `src/features/marketing/landing/pricingCopy.ts` and is consumed
+  by both `sections/PricingSection.tsx` (landing band) and `PricingPage.tsx`
+  (`/pricing`), so the two surfaces cannot drift. Explicit line breaks render
+  through `whitespace-pre-line`; `ScrollFloat` keeps a single screen-reader copy
+  with the same accessible name. No price, limit or brand string was added.
+- Tests: `LandingPage.test.tsx` and `PricingPage.test.tsx` assert the shared
+  headline, subheadline, heading level and preserved line breaks. Targeted run
+  `pnpm exec vitest run <three pricing test files> --reporter=dot` → 3 files,
+  31 tests passed.
+- Verification: `pnpm gate` → exit 0. Biome format checked 1517 files and lint
+  1541 files with no fixes; typecheck and docs:check clean; 246 test files /
+  1299 tests passed / 1 skipped; deploy smoke clean; `✓ Compiled successfully
+  in 111s`. Full log: `/tmp/opencode/gate-pricing-headline.log`.
+- Caveats: browser visual QA was not run, so the rendered line breaks at 390,
+  768 and 1440 px are **UNVERIFIED**. Human action: inspect `/#pricing` and
+  `/pricing` in a browser. No push or PR was made. No commit was made: the tree
+  holds extensive pre-existing work and the scoped files also contain earlier
+  in-flight pricing edits, so these hunks were left unstaged rather than
+  committing another owner's work.
+- Branch: `feature/PR-2-pricing-headline-copy` was created at the current HEAD
+  (which already contains `main`) instead of switching trees with a dirty
+  working tree.
+- Next step: visually review both headings, then stage only this slice when the
+  tree is clean and open a PR.
