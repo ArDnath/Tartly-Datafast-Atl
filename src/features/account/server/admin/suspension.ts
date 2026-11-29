@@ -1,6 +1,6 @@
 import { z } from 'zod';
-import prisma from '@/lib/prisma';
 import { revokeAllAuthSessions } from '@/lib/auth-session';
+import prisma from '@/lib/prisma';
 import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, notFound } from '@/lib/response';
 import { recordAuditEvent } from '@/queries/prisma';

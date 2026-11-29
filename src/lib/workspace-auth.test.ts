@@ -1,10 +1,10 @@
 import { describe, expect, test } from 'vitest';
 import {
-  WORKSPACE_ROLES,
   canWorkspace,
   hasMinimumRole,
   isWorkspaceRole,
   slugifyWorkspaceName,
+  WORKSPACE_ROLES,
 } from './workspace-auth';
 
 describe('workspace permission matrix', () => {

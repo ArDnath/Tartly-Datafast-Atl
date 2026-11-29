@@ -1,4 +1,6 @@
 import debug from 'debug';
+import { getSessionTokenFromRequest } from '@/lib/auth-cookie';
+import { resolveAuthSession } from '@/lib/auth-session';
 import {
   ENTITY_TYPE,
   ROLE_PERMISSIONS,
@@ -8,16 +10,14 @@ import {
 } from '@/lib/constants';
 import { createAuthKey, secret } from '@/lib/crypto';
 import { createSecureToken, parseSecureToken, parseToken } from '@/lib/jwt';
-import { isShareLinkActive } from '@/lib/share-policy';
-import { getSessionTokenFromRequest } from '@/lib/auth-cookie';
 import { isPlatformAdmin } from '@/lib/platform-admin';
-import { resolveAuthSession } from '@/lib/auth-session';
 import redis from '@/lib/redis';
+import { isShareLinkActive } from '@/lib/share-policy';
 import type { ShareTokenPayload } from '@/lib/types';
 import { ensureArray } from '@/lib/utils';
 import { getShare } from '@/queries/prisma/share';
-import { getShareableWebsite } from '@/queries/prisma/website';
 import { getUser } from '@/queries/prisma/user';
+import { getShareableWebsite } from '@/queries/prisma/website';
 
 const log = debug('talivia:auth');
 

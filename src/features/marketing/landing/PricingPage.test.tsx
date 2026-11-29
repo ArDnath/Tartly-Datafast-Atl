@@ -1,17 +1,27 @@
 import { describe, expect, test } from 'vitest';
 import { render, screen, within } from '@/test/render';
 import { PricingPage } from './PricingPage';
+import { PRICING_HEADLINE, PRICING_SUBHEADLINE } from './pricingCopy';
 
 describe('pricing page', () => {
   test('promotes the landing-page pricing band as the page', () => {
     render(<PricingPage />);
 
-    expect(screen.getByRole('heading', { name: 'Simple pricing', level: 1 })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: PRICING_HEADLINE, level: 1 })).toBeInTheDocument();
     expect(screen.getAllByText('$99.00').length).toBeGreaterThan(0);
     expect(screen.getAllByText('$199.00').length).toBeGreaterThan(0);
     expect(screen.getAllByText('$399.00').length).toBeGreaterThan(0);
     expect(screen.getByText('Recommended')).toBeInTheDocument();
     expect(screen.getAllByText(/one-time/i).length).toBeGreaterThan(0);
+  });
+
+  test('uses the same lifetime promise as the landing band', () => {
+    render(<PricingPage />);
+    const heading = screen.getByRole('heading', { level: 1 });
+
+    expect(heading.textContent).toBe(PRICING_HEADLINE);
+    expect(heading).toHaveClass('whitespace-pre-line');
+    expect(screen.getByText(PRICING_SUBHEADLINE)).toBeInTheDocument();
   });
 
   test('keeps lifetime entitlements sourced from the plan config', () => {
@@ -36,9 +46,11 @@ describe('pricing page', () => {
   });
 
   test('shows the four capacity add-on prices', () => {
-    render(<PricingPage />);
+    const { container } = render(<PricingPage />);
 
     const strip = screen.getByRole('list', { name: 'Capacity add-ons' });
+
+    expect(container.querySelector('[data-pricing-row]')?.contains(strip)).toBe(false);
 
     expect(strip).toHaveTextContent('+250k events / month');
     expect(strip).toHaveTextContent('+500k events / month');

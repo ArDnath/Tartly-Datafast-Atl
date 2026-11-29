@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { isDisposableEmail } from '@/features/auth/lib/disposable-email';
+import { RegistrationError, registerAccount } from '@/features/auth/server/registration';
 import { isAppConfigurationError } from '@/lib/app-config';
 import { issueEmailVerificationToken } from '@/lib/auth-tokens';
 import { createAuthResponse } from '@/lib/auth-user';
@@ -8,8 +10,6 @@ import { sendEmailVerificationEmail } from '@/lib/email';
 import { getPublicOrigin } from '@/lib/get-base-url';
 import { getIpAddress } from '@/lib/ip';
 import { consumeRateLimit, hashRateLimitSubject, rateLimitKey } from '@/lib/rate-limit';
-import { RegistrationError, registerAccount } from '@/features/auth/server/registration';
-import { isDisposableEmail } from '@/features/auth/lib/disposable-email';
 import { parseRequest } from '@/lib/request';
 import {
   appConfigurationError,

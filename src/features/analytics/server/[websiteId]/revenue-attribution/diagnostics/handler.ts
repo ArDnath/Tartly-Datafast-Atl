@@ -1,9 +1,9 @@
 import { z } from 'zod';
+import { getRevenueDiagnosticsReport } from '@/features/analytics/server/queries/revenueDiagnostics';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { withDateRange } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
-import { getRevenueDiagnosticsReport } from '@/features/analytics/server/queries/revenueDiagnostics';
 
 function getDateRange(query: Record<string, any>) {
   return {

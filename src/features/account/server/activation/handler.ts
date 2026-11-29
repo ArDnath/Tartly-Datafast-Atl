@@ -1,6 +1,6 @@
+import { getActivationFunnel } from '@/features/account/server/queries/activation';
 import { parseRequest } from '@/lib/request';
 import { forbidden, json } from '@/lib/response';
-import { getActivationFunnel } from '@/features/account/server/queries/activation';
 
 /**
  * Platform-admin activation funnel. This is not a tenant endpoint: a workspace

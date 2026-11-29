@@ -1,5 +1,10 @@
 import { z } from 'zod';
+import {
+  isWorkspaceLogoUrl,
+  WORKSPACE_LOGO_MAX_LENGTH,
+} from '@/features/workspaces/lib/workspace-logo';
 import { uuid } from '@/lib/crypto';
+import prisma from '@/lib/prisma';
 import { parseRequest } from '@/lib/request';
 import { badRequest, json, unauthorized } from '@/lib/response';
 import {
@@ -7,11 +12,6 @@ import {
   getUserWorkspaces,
   slugifyWorkspaceName,
 } from '@/lib/workspace-auth';
-import {
-  isWorkspaceLogoUrl,
-  WORKSPACE_LOGO_MAX_LENGTH,
-} from '@/features/workspaces/lib/workspace-logo';
-import prisma from '@/lib/prisma';
 import { recordAuditEvent } from '@/queries/prisma';
 
 const createSchema = z.object({
@@ -54,9 +54,9 @@ export async function POST(request: Request) {
     return unauthorized();
   }
 
-  // Until platform billing exists, a second owned workspace would create a
-  // second Starter allowance without a subscription. Owners can join other
-  // workspaces by invitation; self-service ownership limits land with billing.
+  // A second self-owned workspace would create a second unpaid setup allowance.
+  // Owners can join other workspaces by invitation; self-service ownership
+  // limits land with billing.
   const owned = await prisma.client.workspace.count({
     where: { ownerId: auth.user.id, deletedAt: null },
   });

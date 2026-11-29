@@ -3,7 +3,6 @@
 import { usePathname } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import Link from '@/components/common/Link';
-import { useBillingAccessQuery } from '@/features/billing/hooks/useBillingAccessQuery';
 import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
 import { useInstallStatusQuery } from '../hooks/useInstallStatusQuery';
 import styles from './TrackerReminder.module.css';
@@ -37,7 +36,6 @@ export function TrackerReminder() {
   const visible = isDashboardPath(pathname);
   const { workspaceId } = useActiveWorkspace();
   const status = useInstallStatusQuery(visible ? workspaceId : null);
-  const access = useBillingAccessQuery(visible ? workspaceId : null);
   const [dismissed, setDismissed] = useState<string[]>([]);
 
   useEffect(() => {
@@ -56,7 +54,7 @@ export function TrackerReminder() {
     }
   }, []);
 
-  if (!visible || !access.data || access.data.requiresPayment) {
+  if (!visible) {
     return null;
   }
 

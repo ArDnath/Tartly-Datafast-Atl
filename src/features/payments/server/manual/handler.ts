@@ -1,11 +1,11 @@
 import { z } from 'zod';
+import { normalizeEmailHash } from '@/features/payments/server/queries/attribution';
+import { recordPayment } from '@/features/payments/server/queries/payment';
 import { authenticateApiKey } from '@/features/websites/lib/api-key';
 import { BRAND } from '@/lib/brand';
 import { fetchWebsite } from '@/lib/load';
 import { parseRequest } from '@/lib/request';
 import { badRequest, forbidden, json, unauthorized } from '@/lib/response';
-import { normalizeEmailHash } from '@/features/payments/server/queries/attribution';
-import { recordPayment } from '@/features/payments/server/queries/payment';
 
 const schema = z.object({
   websiteId: z.uuid(),

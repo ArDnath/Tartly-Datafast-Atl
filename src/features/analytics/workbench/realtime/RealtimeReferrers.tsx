@@ -1,8 +1,8 @@
 import { firstBy } from 'thenby';
 import { useMessages } from '@/components/hooks';
 import { ListTable } from '@/features/analytics/components/metrics/ListTable';
-import { useWebsite } from '@/features/websites/hooks/useWebsite';
 import { percentFilter } from '@/features/analytics/lib/filters';
+import { useWebsite } from '@/features/websites/hooks/useWebsite';
 
 export function RealtimeReferrers({ data }: { data: any }) {
   const website = useWebsite();

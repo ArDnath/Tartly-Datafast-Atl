@@ -1,1 +1,1 @@
-export { GET, POST, DELETE } from '@/features/legacy/server/[linkId]/handler';
+export { DELETE, GET, POST } from '@/features/legacy/server/[linkId]/handler';

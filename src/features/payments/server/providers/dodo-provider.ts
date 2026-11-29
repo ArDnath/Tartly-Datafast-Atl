@@ -1,9 +1,9 @@
 import DodoPayments from 'dodopayments';
-import { BRAND } from '@/lib/brand';
 import type {
   RecordPaymentInput,
   RecordRefundInput,
 } from '@/features/payments/server/queries/payment';
+import { BRAND } from '@/lib/brand';
 import { hash } from '@/lib/crypto';
 
 export const DODO_REVENUE_WEBHOOK_EVENTS = ['payment.succeeded', 'refund.succeeded'] as const;

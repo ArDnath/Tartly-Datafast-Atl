@@ -28,8 +28,8 @@
  * only, capped to a small sample.
  */
 import 'dotenv/config';
-import chalk from 'chalk';
 import { PrismaPg } from '@prisma/adapter-pg';
+import chalk from 'chalk';
 import { PrismaClient } from '../src/generated/prisma/client';
 
 const SAMPLE_LIMIT = 10;

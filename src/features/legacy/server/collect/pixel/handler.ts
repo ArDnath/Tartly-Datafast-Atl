@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
-import type { Pixel } from '@/generated/prisma/client';
 import { POST } from '@/features/analytics/server/send/handler';
+import type { Pixel } from '@/generated/prisma/client';
 import redis from '@/lib/redis';
 import { notFound } from '@/lib/response';
 import { findPixel } from '@/queries/prisma/pixel';

@@ -1,18 +1,22 @@
 'use client';
 
-import { Column, Grid, Heading, Row, Text } from '@talivia/react-zen';
 import { Favicon } from '@/components/common/Favicon';
-import Link from '@/components/common/Link';
 import { useNavigation } from '@/components/hooks';
+import { Internet as Globe2 } from '@/components/icons';
 import { useWebsiteOverviewQuery } from '@/features/portfolio/hooks/useWebsiteOverviewQuery';
+import {
+  SettingsEmpty,
+  SettingsGrid,
+  SettingsHeader,
+  SettingsLink,
+  SettingsPage,
+  SettingsSection,
+  SettingsTile,
+  SettingsTileFooter,
+  SettingsTileHeader,
+} from '@/components/common/SettingsUI';
 import { WebsiteAddButton } from '@/features/websites/WebsiteAddButton';
 import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
-
-const SURFACE = {
-  background: 'var(--talivia-card-background)',
-  borderColor: 'var(--talivia-card-border)',
-  borderRadius: 20,
-} as const;
 
 interface WebsiteRow {
   id: string;
@@ -27,84 +31,73 @@ export function WebsitesSettingsPage() {
   const { data, isLoading } = useWebsiteOverviewQuery();
 
   if (workspaceLoading) {
-    return <Text color="muted">Loading websites…</Text>;
+    return <p style={{ color: 'var(--text-muted)', margin: 0 }}>Loading websites…</p>;
   }
 
   if (!workspaceId || !activeWorkspace) {
     return (
-      <Column gap="3">
-        <Heading size="lg">Websites</Heading>
-        <Text color="muted">Create or select a workspace to manage its websites.</Text>
-      </Column>
+      <SettingsPage>
+        <SettingsHeader
+          eyebrow="Workspace"
+          title="Websites"
+          description="Create or select a workspace to manage its websites."
+        />
+      </SettingsPage>
     );
   }
 
   const websites = (data?.data || []) as WebsiteRow[];
 
   return (
-    <Column gap="5">
-      <Row justifyContent="space-between" alignItems="flex-start" gap="3" wrap="wrap">
-        <Column gap="1">
-          <Heading size="lg">Websites</Heading>
-          <Text color="muted">
-            Every website belongs to {activeWorkspace.name}. Open a site to manage its tracking,
-            attribution, API keys, and payment connections.
-          </Text>
-        </Column>
-        <WebsiteAddButton />
-      </Row>
+    <SettingsPage>
+      <SettingsHeader
+        eyebrow="Workspace"
+        title="Websites"
+        description={`Every website belongs to ${activeWorkspace.name}. Open a site to manage its tracking, attribution, API keys, and payment connections.`}
+        actions={<WebsiteAddButton />}
+      />
 
       {isLoading ? (
-        <Text color="muted">Loading websites…</Text>
+        <SettingsEmpty>Loading websites…</SettingsEmpty>
       ) : websites.length ? (
-        <Grid columns={{ base: '1fr', md: 'repeat(2, minmax(0, 1fr))' }} gap="3">
+        <SettingsGrid>
           {websites.map(website => (
-            <Column key={website.id} border padding="4" gap="2" style={SURFACE}>
-              <Row alignItems="center" gap="2" minWidth="0">
-                {website.domain && (
-                  <Favicon
-                    domain={website.domain}
-                    style={{ width: 20, height: 20, objectFit: 'contain', flexShrink: 0 }}
-                  />
-                )}
-                <Text weight="bold" truncate title={website.name}>
-                  {website.name}
-                </Text>
-              </Row>
-              <Text size="sm" color="muted" truncate>
-                {website.domain || 'No domain yet'}
-              </Text>
-              <Row gap="3" alignItems="center" style={{ marginTop: 4 }}>
-                <Link
-                  href={renderUrl(`/app/${website.id}`, false)}
-                  style={{ color: 'var(--accent-text)', fontSize: 13, fontWeight: 600 }}
-                >
+            <SettingsTile key={website.id}>
+              <SettingsTileHeader
+                icon={
+                  website.domain ? (
+                    <Favicon domain={website.domain} style={{ width: 18, height: 18 }} />
+                  ) : (
+                    <Globe2 aria-hidden="true" />
+                  )
+                }
+                title={website.name}
+                description={website.domain || 'No domain yet'}
+              />
+              <SettingsTileFooter>
+                <SettingsLink href={renderUrl(`/app/${website.id}`, false)}>
                   Open dashboard
-                </Link>
-                {website.access?.canUpdate && (
-                  <Link
-                    href={renderUrl(`/app/${website.id}/settings`, false)}
-                    style={{ color: 'var(--text-muted)', fontSize: 13 }}
-                  >
+                </SettingsLink>
+                {website.access?.canUpdate ? (
+                  <SettingsLink href={renderUrl(`/app/${website.id}/settings`, false)}>
                     Website settings
-                  </Link>
-                )}
-              </Row>
-            </Column>
+                  </SettingsLink>
+                ) : null}
+              </SettingsTileFooter>
+            </SettingsTile>
           ))}
-        </Grid>
+        </SettingsGrid>
       ) : (
-        <Column border padding="4" gap="2" style={SURFACE}>
-          <Text weight="bold">No websites in this workspace yet</Text>
-          <Text size="sm" color="muted">
-            Add a website to install the tracker and start attributing revenue. Your plan's website
-            allowance is shown on Plan and usage.
-          </Text>
-          <Row>
-            <WebsiteAddButton />
-          </Row>
-        </Column>
+        <SettingsSection
+          title="No websites in this workspace yet"
+          description="Add a website to install the tracker and start attributing revenue. Your plan's website allowance is shown on Plan and usage."
+        >
+          <SettingsEmpty>
+            Once a website is added it appears here with its dashboard and settings links.
+          </SettingsEmpty>
+          <WebsiteAddButton />
+        </SettingsSection>
       )}
-    </Column>
+    </SettingsPage>
   );
 }

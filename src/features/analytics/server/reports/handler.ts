@@ -1,10 +1,10 @@
 import { z } from 'zod';
+import { createReport, getReports } from '@/features/analytics/server/queries/report';
 import { uuid } from '@/lib/crypto';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { pagingParams, reportSchema, reportTypeParam } from '@/lib/schema';
 import { canUpdateWebsite, canViewWebsite } from '@/permissions';
-import { createReport, getReports } from '@/features/analytics/server/queries/report';
 
 export async function GET(request: Request) {
   const schema = z.object({

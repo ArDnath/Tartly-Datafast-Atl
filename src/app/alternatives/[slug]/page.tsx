@@ -1,8 +1,8 @@
 import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
-import { BRAND } from '@/lib/brand';
 import { AlternativePage } from '@/features/marketing/alternatives/AlternativesPage';
 import { getAlternative } from '@/features/marketing/alternatives/alternatives-content';
+import { BRAND } from '@/lib/brand';
 
 export async function generateMetadata({
   params,

@@ -21,6 +21,15 @@ export function StepHeading({
   );
 }
 
+/**
+ * Shared card surface for every onboarding step. Keeps the step's copy and
+ * controls inside one bordered panel instead of floating on the canvas, while
+ * the globe background stays untouched behind it.
+ */
+export function StepCard({ children }: { children: ReactNode }) {
+  return <div className={styles.card}>{children}</div>;
+}
+
 export function Reveal({
   children,
   index,

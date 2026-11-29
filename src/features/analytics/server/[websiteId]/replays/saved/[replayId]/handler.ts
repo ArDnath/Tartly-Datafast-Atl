@@ -1,13 +1,14 @@
 import { z } from 'zod';
-import { canUseWebsiteFeature } from '@/lib/feature-access';
-import { parseRequest } from '@/lib/request';
-import { forbidden, json, unauthorized } from '@/lib/response';
-import { canUpdateWebsite, canViewWebsite } from '@/permissions';
 import {
   createReplaySaved,
   deleteReplaySaved,
   getReplaySaved,
 } from '@/features/analytics/server/queries/sessionReplay';
+import { canUseWebsiteFeature } from '@/lib/feature-access';
+import { describePlansWithFeature } from '@/lib/plans';
+import { parseRequest } from '@/lib/request';
+import { forbidden, json, unauthorized } from '@/lib/response';
+import { canUpdateWebsite, canViewWebsite } from '@/permissions';
 
 export async function GET(
   request: Request,
@@ -29,7 +30,7 @@ export async function GET(
     return forbidden({
       code: 'plan_feature_required',
       feature: 'session_replay',
-      message: 'Session replay is included in the Pro plan.',
+      message: `Session replay is included in the ${describePlansWithFeature('session_replay')} plan.`,
     });
   }
 

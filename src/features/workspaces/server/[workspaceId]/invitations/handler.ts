@@ -1,13 +1,13 @@
 import { z } from 'zod';
-import { getPublicOrigin } from '@/lib/get-base-url';
-import { parseRequest } from '@/lib/request';
-import { badRequest, json, unauthorized } from '@/lib/response';
-import { recordAuditEvent } from '@/queries/prisma';
 import {
   createWorkspaceInvitation,
   InvitationError,
   listWorkspaceInvitations,
 } from '@/features/workspaces/lib/workspace-invitations';
+import { getPublicOrigin } from '@/lib/get-base-url';
+import { parseRequest } from '@/lib/request';
+import { badRequest, json, unauthorized } from '@/lib/response';
+import { recordAuditEvent } from '@/queries/prisma';
 
 const createSchema = z.object({
   email: z.email().max(320),

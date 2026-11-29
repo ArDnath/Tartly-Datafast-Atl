@@ -2,9 +2,9 @@ import { colord } from 'colord';
 import { useCallback, useMemo } from 'react';
 import { BarChart } from '@/components/charts/BarChart';
 import { useLocale } from '@/components/hooks/index';
+import { METRIC_COLORS } from '@/features/analytics/lib/metric-colors';
 import { renderDateLabels } from '@/lib/charts';
 import { generateTimeSeries } from '@/lib/date';
-import { METRIC_COLORS } from '@/features/analytics/lib/metric-colors';
 
 export interface RevenueChartProps {
   data: { x: string; t: string; y: number; count: number }[];

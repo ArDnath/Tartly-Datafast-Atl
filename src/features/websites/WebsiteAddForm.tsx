@@ -2,13 +2,13 @@ import { Button, Form, FormField, FormSubmitButton, Row, TextField } from '@tali
 import type { ReactNode } from 'react';
 import { useEffect, useState } from 'react';
 import { useMessages, useUpdateQuery } from '@/components/hooks';
-import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
-import { DOMAIN_REGEX } from '@/lib/constants';
-import { getItem, removeItem } from '@/lib/storage';
 import {
   normalizeWebsiteDomainInput,
   PENDING_WEBSITE_DOMAIN,
 } from '@/features/websites/lib/website-domain';
+import { useActiveWorkspace } from '@/features/workspaces/hooks/useActiveWorkspace';
+import { DOMAIN_REGEX } from '@/lib/constants';
+import { getItem, removeItem } from '@/lib/storage';
 
 export function WebsiteAddForm({
   onSave,

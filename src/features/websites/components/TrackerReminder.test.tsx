@@ -6,10 +6,6 @@ const statusState = vi.hoisted(() => ({
   data: { data: [] as Array<Record<string, unknown>> },
 }));
 
-const accessState = vi.hoisted(() => ({
-  data: { requiresPayment: false as boolean },
-}));
-
 vi.mock('@/features/workspaces/hooks/useActiveWorkspace', () => ({
   useActiveWorkspace: () => ({ workspaceId: 'workspace-1' }),
 }));
@@ -18,13 +14,8 @@ vi.mock('../hooks/useInstallStatusQuery', () => ({
   useInstallStatusQuery: () => statusState,
 }));
 
-vi.mock('@/features/billing/hooks/useBillingAccessQuery', () => ({
-  useBillingAccessQuery: () => accessState,
-}));
-
 beforeEach(() => {
   sessionStorage.clear();
-  accessState.data = { requiresPayment: false };
   statusState.data = {
     data: [
       {
@@ -74,14 +65,6 @@ test('disappears after an event is recorded', () => {
       },
     ],
   };
-
-  render(<TrackerReminder />, { route: '/app' });
-
-  expect(screen.queryByText('Tracker not connected')).not.toBeInTheDocument();
-});
-
-test('stays hidden behind a required payment paywall', () => {
-  accessState.data = { requiresPayment: true };
 
   render(<TrackerReminder />, { route: '/app' });
 

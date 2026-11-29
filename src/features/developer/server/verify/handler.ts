@@ -1,8 +1,8 @@
-import { json } from '@/lib/response';
 import {
   authenticateDeveloperRequest,
   getInstallationFacts,
 } from '@/features/developer/server/context';
+import { json } from '@/lib/response';
 
 export const dynamic = 'force-dynamic';
 

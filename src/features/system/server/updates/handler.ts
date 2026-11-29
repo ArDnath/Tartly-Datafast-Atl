@@ -1,8 +1,8 @@
 import { createHmac, randomUUID } from 'node:crypto';
 import { z } from 'zod';
+import { getOssUpdateUrl, OSS_VERSION } from '@/features/system/lib/oss-version';
 import { checkAuth } from '@/lib/auth';
 import { secret } from '@/lib/crypto';
-import { getOssUpdateUrl, OSS_VERSION } from '@/features/system/lib/oss-version';
 import { isPlatformAdmin } from '@/lib/platform-admin';
 import prisma from '@/lib/prisma';
 

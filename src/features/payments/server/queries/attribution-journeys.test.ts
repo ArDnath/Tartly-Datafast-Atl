@@ -356,3 +356,32 @@ test('the last-touch snapshot ignores performance beacons', async () => {
     }),
   );
 });
+
+test('the last-touch lookup tolerates provider timestamps truncated to seconds', async () => {
+  client.session.findFirst.mockResolvedValue({
+    id: 'session-10',
+    visitor: visitor({ lastSessionId: 'session-10' }),
+  });
+  tx.websiteEvent.findFirst.mockResolvedValue({
+    id: 'event-10',
+    urlPath: '/checkout',
+    utmSource: 'newsletter',
+  });
+
+  await recordPayment({
+    ...basePayment,
+    transactionId: 'pi_same_second',
+    providerPaymentId: 'pi_same_second',
+    sessionId: 'session-10',
+  });
+
+  expect(tx.websiteEvent.findFirst).toHaveBeenCalledWith(
+    expect.objectContaining({
+      where: expect.objectContaining({
+        // Stripe's event.created is whole seconds. An event stored a few
+        // hundred milliseconds later must still count as the last touch.
+        createdAt: { lte: new Date(occurredAt.getTime() + 2_000) },
+      }),
+    }),
+  );
+});

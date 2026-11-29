@@ -1,7 +1,7 @@
 import { checkAuth } from '@/lib/auth';
 import { clearSessionCookie, getSessionTokenFromRequest } from '@/lib/auth-cookie';
-import { isSameOriginRequest } from '@/lib/csrf';
 import { revokeAuthSession } from '@/lib/auth-session';
+import { isSameOriginRequest } from '@/lib/csrf';
 import redis from '@/lib/redis';
 import { forbidden, ok } from '@/lib/response';
 

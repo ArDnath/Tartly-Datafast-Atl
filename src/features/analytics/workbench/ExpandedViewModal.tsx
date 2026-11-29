@@ -1,7 +1,7 @@
 import { Dialog } from '@talivia/react-zen';
-import { WebsiteExpandedView } from '@/features/analytics/workbench/WebsiteExpandedView';
 import { AppModal } from '@/components/common/AppModal';
 import { useMobile } from '@/components/hooks';
+import { WebsiteExpandedView } from '@/features/analytics/workbench/WebsiteExpandedView';
 
 export function ExpandedViewModal({
   websiteId,

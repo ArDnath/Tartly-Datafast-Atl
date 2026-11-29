@@ -1,7 +1,7 @@
 import { legacyFeatureDisabled } from '@/features/legacy/lib/legacy-features';
+import { canViewBoard } from '@/features/legacy/lib/permissions';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
-import { canViewBoard } from '@/features/legacy/lib/permissions';
 import { getBoard } from '@/queries/prisma/board';
 
 export async function GET(request: Request, { params }: { params: Promise<{ boardId: string }> }) {

@@ -1,8 +1,8 @@
 import Stripe from 'stripe';
-import { BRAND } from '@/lib/brand';
-import { hash } from '@/lib/crypto';
 import { formatStripeAmount } from '@/features/payments/lib/stripe-amount';
 import type { RecordPaymentInput } from '@/features/payments/server/queries/payment';
+import { BRAND } from '@/lib/brand';
+import { hash } from '@/lib/crypto';
 
 export const STRIPE_WEBHOOK_EVENTS = [
   'checkout.session.completed',

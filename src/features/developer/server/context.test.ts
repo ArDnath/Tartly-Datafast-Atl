@@ -1,7 +1,7 @@
 import { beforeEach, expect, test, vi } from 'vitest';
+import { authenticateApiKey } from '@/features/websites/lib/api-key';
 import { getWorkspaceEntitlements } from '@/lib/entitlements';
 import prisma from '@/lib/prisma';
-import { authenticateApiKey } from '@/features/websites/lib/api-key';
 import { authenticateDeveloperRequest } from './context';
 
 vi.mock('@/features/websites/lib/api-key', () => ({

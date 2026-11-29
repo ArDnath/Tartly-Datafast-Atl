@@ -1,9 +1,9 @@
 import { z } from 'zod';
+import { getReports } from '@/features/analytics/server/queries/report';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { pagingParams, reportTypeParam } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
-import { getReports } from '@/features/analytics/server/queries/report';
 
 export async function GET(
   request: Request,

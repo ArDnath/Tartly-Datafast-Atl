@@ -1,4 +1,5 @@
 import { formatEvents, formatOneTimePrice, PLANS } from '@/lib/plans';
+import { PRICING_HEADLINE, PRICING_SUBHEADLINE } from '../pricingCopy';
 import { ScrollFloat } from '../motion/ScrollFloat';
 import { PricingPlans } from './PricingPlans';
 
@@ -26,17 +27,17 @@ export function PricingSection() {
         <div className="mx-auto max-w-2xl text-center">
           <ScrollFloat
             as="h2"
-            containerClassName="lp-display mt-3 text-4xl sm:text-5xl md:text-6xl"
+            containerClassName="lp-display mt-3 text-4xl text-balance sm:text-5xl md:text-6xl"
+            textClassName="whitespace-pre-line"
           >
-            Simple pricing
+            {PRICING_HEADLINE}
           </ScrollFloat>
           <ScrollFloat
             as="p"
             splitBy="words"
             containerClassName="mx-auto mt-5 max-w-xl text-sm/6 text-lp-fg-muted sm:text-base/7"
           >
-            Three lifetime plans. No free tier and no monthly plan fee. Pay once, then add capacity
-            only if you need it.
+            {PRICING_SUBHEADLINE}
           </ScrollFloat>
           <p className="mx-auto mt-3 max-w-2xl font-mono text-[10px] font-semibold tracking-[0.08em] text-lp-fg-muted uppercase">
             {pricingTeaser}

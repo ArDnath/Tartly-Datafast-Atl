@@ -1,10 +1,10 @@
-import { parseRequest } from '@/lib/request';
-import { badRequest, json } from '@/lib/response';
-import { recordAuditEvent } from '@/queries/prisma';
 import {
   InvitationError,
   revokeWorkspaceInvitation,
 } from '@/features/workspaces/lib/workspace-invitations';
+import { parseRequest } from '@/lib/request';
+import { badRequest, json } from '@/lib/response';
+import { recordAuditEvent } from '@/queries/prisma';
 
 export async function DELETE(
   request: Request,

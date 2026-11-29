@@ -3,9 +3,9 @@ import { clearSessionCookie } from '@/lib/auth-cookie';
 import { revokeAllAuthSessions } from '@/lib/auth-session';
 import { hash, uuid } from '@/lib/crypto';
 import { checkPassword, hashPassword } from '@/lib/password';
+import prisma from '@/lib/prisma';
 import { parseRequest } from '@/lib/request';
 import { badRequest, ok } from '@/lib/response';
-import prisma from '@/lib/prisma';
 import { getUser, recordAuditEvent } from '@/queries/prisma';
 
 const schema = z.object({

@@ -4,6 +4,7 @@ import { BRAND } from '@/lib/brand';
 import { ADD_ONS, formatUsd, PLANS } from '@/lib/plans';
 import { render, screen, within } from '@/test/render';
 import { LandingPage } from './LandingPage';
+import { PRICING_HEADLINE, PRICING_SUBHEADLINE } from './pricingCopy';
 
 const { scrollTo } = vi.hoisted(() => ({ scrollTo: vi.fn() }));
 
@@ -52,8 +53,8 @@ describe('marketing landing page', () => {
       'M6 17C50 17 80 5 130 8c25 1.5 38 4 30 9-8 5-28 0-20-8 10-10 40-6 70-2 30 4 60 8 84 2',
     );
     expect(screen.getByRole('heading', { name: /Traffic, meet revenue/i })).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: /Simple pricing/i })).toBeInTheDocument();
-    expect(screen.getAllByText(/No free tier/i).length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { level: 2, name: PRICING_HEADLINE })).toBeInTheDocument();
+    expect(screen.getByText(PRICING_SUBHEADLINE)).toBeInTheDocument();
     const heroForm = screen
       .getByRole('textbox', { name: /Your website/i })
       .closest('form') as HTMLFormElement;
@@ -82,6 +83,14 @@ describe('marketing landing page', () => {
     for (const plan of PLANS) {
       expect(screen.getByRole('heading', { name: plan.name })).toBeInTheDocument();
     }
+  });
+
+  test('keeps the two pricing statements on their own lines', () => {
+    const { container } = render(<LandingPage />);
+    const heading = container.querySelector('#pricing h2') as HTMLElement;
+
+    expect(heading.textContent).toContain(PRICING_HEADLINE);
+    expect(heading.querySelector('.scroll-float-text')).toHaveClass('whitespace-pre-line');
   });
 
   test('lays the three interactive build steps out in the process section', () => {
@@ -227,6 +236,17 @@ describe('marketing landing page', () => {
       formatUsd(ADD_ONS[0].priceCents),
     );
     expect(screen.getByText(/PROPOSED \/ UNVERIFIED/)).toBeInTheDocument();
+  });
+
+  test('keeps the capacity add-ons in the FAQ, not in the pricing band', () => {
+    const { container } = render(<LandingPage />);
+
+    const addOns = screen.getByRole('list', { name: 'Capacity add-ons' });
+    const pricing = container.querySelector('#pricing') as HTMLElement;
+    const faq = container.querySelector('#faq') as HTMLElement;
+
+    expect(faq.contains(addOns)).toBe(true);
+    expect(pricing.contains(addOns)).toBe(false);
   });
 
   test('checkout links carry the lifetime plan without an interval or tier', () => {

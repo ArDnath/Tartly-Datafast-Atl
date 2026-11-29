@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useApi } from '@/components/hooks';
 import { PaymentProviderLogo } from '@/features/payments/components/PaymentProviderLogo';
 import { BRAND } from '@/lib/brand';
-import { Reveal, Spinner, StepHeading } from '../components/OnboardingControls';
+import { Reveal, Spinner, StepCard, StepHeading } from '../components/OnboardingControls';
 import styles from '../Onboarding.module.css';
 
 type ProviderId = 'stripe' | 'dodo' | 'lemonsqueezy' | 'polar' | 'yolfi';
@@ -141,143 +141,147 @@ export function PaymentStep({
 
   return (
     <>
-      <StepHeading
-        title="Connect revenue"
-        subtitle={`Connect the payment provider that already handles your revenue. ${BRAND.name} reads payments and matches them to the traffic that created them.`}
-      />
+      <StepCard>
+        <StepHeading
+          title="Connect revenue"
+          subtitle={`Connect the payment provider that already handles your revenue. ${BRAND.name} reads payments and matches them to the traffic that created them.`}
+        />
 
-      <div className={styles.form}>
-        <Reveal index={1} className={styles.providerGrid}>
-          {PROVIDERS.map(item => {
-            const itemConnected = connected.has(item.id);
+        <div className={styles.form}>
+          <div className={styles.paymentColumns}>
+            <Reveal index={1} className={styles.providerGrid}>
+              {PROVIDERS.map(item => {
+                const itemConnected = connected.has(item.id);
 
-            return (
-              <button
-                key={item.id}
-                type="button"
-                className={`${styles.providerCard} ${selected === item.id ? styles.providerCardActive : ''}`}
-                aria-pressed={selected === item.id}
-                onClick={() => {
-                  setSelected(item.id);
-                  setConnectError(null);
-                  setApiKey('');
-                  setStoreId('');
-                }}
-              >
-                <PaymentProviderLogo providerName={item.id} />
-                <span className={styles.providerName}>{item.label}</span>
-                <span className={styles.providerBlurb}>
-                  {itemConnected ? 'Connected' : item.blurb}
-                </span>
-                {itemConnected && <span className={styles.providerCheck} aria-hidden="true" />}
-              </button>
-            );
-          })}
-        </Reveal>
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    className={`${styles.providerCard} ${selected === item.id ? styles.providerCardActive : ''}`}
+                    aria-pressed={selected === item.id}
+                    onClick={() => {
+                      setSelected(item.id);
+                      setConnectError(null);
+                      setApiKey('');
+                      setStoreId('');
+                    }}
+                  >
+                    <PaymentProviderLogo providerName={item.id} />
+                    <span className={styles.providerName}>{item.label}</span>
+                    <span className={styles.providerBlurb}>
+                      {itemConnected ? 'Connected' : item.blurb}
+                    </span>
+                    {itemConnected && <span className={styles.providerCheck} aria-hidden="true" />}
+                  </button>
+                );
+              })}
+            </Reveal>
 
-        <Reveal index={2} className={styles.providerPanel}>
-          <div className={styles.providerPanelHeading}>
-            <div>
-              <p className={styles.label}>{provider.label}</p>
-              <p className={styles.hint}>{provider.blurb}</p>
-            </div>
-            <Link className={styles.link} href={provider.docsHref}>
-              Read the guide
-            </Link>
-          </div>
-
-          {isConnected ? (
-            <div className={styles.statusCard} data-installed="true">
-              <span className={styles.statusDot} aria-hidden="true" />
-              <div className={styles.statusCopy}>
-                <p className={styles.statusTitle}>{provider.label} connected</p>
-                <p className={styles.statusDetail}>
-                  {BRAND.name} is reading payments and matching them to visits. You can add another
-                  provider or finish setup.
-                </p>
-              </div>
-            </div>
-          ) : (
-            <div className={styles.fieldStack}>
-              {provider.needsStoreId && (
+            <Reveal index={2} className={styles.providerPanel}>
+              <div className={styles.providerPanelHeading}>
                 <div>
-                  <label className={styles.label} htmlFor="lemonsqueezy-store">
-                    Store ID
-                  </label>
-                  <input
-                    id="lemonsqueezy-store"
-                    className={styles.input}
-                    value={storeId}
-                    placeholder="Your Lemon Squeezy store ID"
-                    autoComplete="off"
-                    onChange={event => setStoreId(event.target.value)}
-                  />
+                  <p className={styles.label}>{provider.label}</p>
+                  <p className={styles.hint}>{provider.blurb}</p>
+                </div>
+                <Link className={styles.link} href={provider.docsHref}>
+                  Read the guide
+                </Link>
+              </div>
+
+              {isConnected ? (
+                <div className={styles.statusCard} data-installed="true">
+                  <span className={styles.statusDot} aria-hidden="true" />
+                  <div className={styles.statusCopy}>
+                    <p className={styles.statusTitle}>{provider.label} connected</p>
+                    <p className={styles.statusDetail}>
+                      {BRAND.name} is reading payments and matching them to visits. You can add
+                      another provider or finish setup.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className={styles.fieldStack}>
+                  {provider.needsStoreId && (
+                    <div>
+                      <label className={styles.label} htmlFor="lemonsqueezy-store">
+                        Store ID
+                      </label>
+                      <input
+                        id="lemonsqueezy-store"
+                        className={styles.input}
+                        value={storeId}
+                        placeholder="Your Lemon Squeezy store ID"
+                        autoComplete="off"
+                        onChange={event => setStoreId(event.target.value)}
+                      />
+                    </div>
+                  )}
+
+                  <div>
+                    <label className={styles.label} htmlFor="provider-api-key">
+                      {provider.keyLabel}
+                    </label>
+                    <input
+                      id="provider-api-key"
+                      className={styles.input}
+                      type="password"
+                      value={apiKey}
+                      placeholder={provider.keyPlaceholder}
+                      autoComplete="off"
+                      spellCheck={false}
+                      onChange={event => setApiKey(event.target.value)}
+                    />
+                    <p className={styles.hint}>
+                      Stored encrypted on the server. Never returned by the API.{' '}
+                      <a
+                        className={styles.link}
+                        href={provider.helpHref}
+                        target="_blank"
+                        rel="noreferrer"
+                      >
+                        {provider.helpLabel}
+                      </a>
+                      .
+                    </p>
+                  </div>
+
+                  {connectError && <p className={styles.error}>{connectError}</p>}
+
+                  <button
+                    type="button"
+                    className={styles.primary}
+                    disabled={connecting}
+                    onClick={() => void handleConnect()}
+                  >
+                    {connecting && <Spinner />}
+                    Connect {provider.label}
+                  </button>
                 </div>
               )}
+            </Reveal>
+          </div>
 
-              <div>
-                <label className={styles.label} htmlFor="provider-api-key">
-                  {provider.keyLabel}
-                </label>
-                <input
-                  id="provider-api-key"
-                  className={styles.input}
-                  type="password"
-                  value={apiKey}
-                  placeholder={provider.keyPlaceholder}
-                  autoComplete="off"
-                  spellCheck={false}
-                  onChange={event => setApiKey(event.target.value)}
-                />
-                <p className={styles.hint}>
-                  Stored encrypted on the server. Never returned by the API.{' '}
-                  <a
-                    className={styles.link}
-                    href={provider.helpHref}
-                    target="_blank"
-                    rel="noreferrer"
-                  >
-                    {provider.helpLabel}
-                  </a>
-                  .
-                </p>
-              </div>
+          {error && <p className={styles.error}>{error}</p>}
+        </div>
+      </StepCard>
 
-              {connectError && <p className={styles.error}>{connectError}</p>}
+      <Reveal index={3} className={styles.actions}>
+        <button type="button" className={styles.secondary} onClick={onBack}>
+          Back
+        </button>
+        <button type="button" className={styles.primary} disabled={busy} onClick={onFinish}>
+          {busy && <Spinner />}
+          Finish setup
+        </button>
+      </Reveal>
 
-              <button
-                type="button"
-                className={styles.primary}
-                disabled={connecting}
-                onClick={() => void handleConnect()}
-              >
-                {connecting && <Spinner />}
-                Connect {provider.label}
-              </button>
-            </div>
-          )}
-        </Reveal>
-
-        {error && <p className={styles.error}>{error}</p>}
-
-        <Reveal index={3} className={styles.actions}>
-          <button type="button" className={styles.secondary} onClick={onBack}>
-            Back
-          </button>
-          <button type="button" className={styles.primary} disabled={busy} onClick={onFinish}>
-            {busy && <Spinner />}
-            Finish setup
-          </button>
-        </Reveal>
-
-        <Reveal index={4}>
-          <p className={styles.inlineNote}>
-            This connects your customers’ payments. It is an analytics integration and never charges
-            your {BRAND.name} subscription. You can connect another provider later in Settings →
-            Integrations.
-          </p>
-        </Reveal>
-      </div>
+      <Reveal index={4}>
+        <p className={styles.inlineNote}>
+          This connects your customers’ payments. It is an analytics integration and never charges
+          your {BRAND.name} subscription. You can connect another provider later in Settings →
+          Integrations.
+        </p>
+      </Reveal>
     </>
   );
 }

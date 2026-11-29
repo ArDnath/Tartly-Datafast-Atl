@@ -1,9 +1,4 @@
 import { calculateOverviewMetrics } from '@/features/analytics/lib/dashboard-overview';
-import { getCompareDate } from '@/lib/date';
-import { getQueryFilters, parseRequest } from '@/lib/request';
-import { json, unauthorized } from '@/lib/response';
-import { filterParams, withDateRange } from '@/lib/schema';
-import { canViewWebsite } from '@/permissions';
 import {
   getHistoricalOverview,
   mergeHistoricalChart,
@@ -15,6 +10,11 @@ import {
   getSessionStats,
   getWebsiteStats,
 } from '@/features/analytics/server/queries/sql';
+import { getCompareDate } from '@/lib/date';
+import { getQueryFilters, parseRequest } from '@/lib/request';
+import { json, unauthorized } from '@/lib/response';
+import { filterParams, withDateRange } from '@/lib/schema';
+import { canViewWebsite } from '@/permissions';
 
 function getRevenueCurrency(revenueOverview: any) {
   return (

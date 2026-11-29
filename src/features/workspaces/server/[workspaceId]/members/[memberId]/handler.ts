@@ -1,12 +1,12 @@
 import { z } from 'zod';
-import { parseRequest } from '@/lib/request';
-import { badRequest, json } from '@/lib/response';
-import { recordAuditEvent } from '@/queries/prisma';
 import {
   MemberError,
   removeWorkspaceMember,
   updateWorkspaceMemberRole,
 } from '@/features/workspaces/lib/workspace-members';
+import { parseRequest } from '@/lib/request';
+import { badRequest, json } from '@/lib/response';
+import { recordAuditEvent } from '@/queries/prisma';
 
 const updateSchema = z.object({
   role: z.enum(['ADMIN', 'MEMBER', 'VIEWER']),

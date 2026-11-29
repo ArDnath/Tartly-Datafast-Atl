@@ -1,10 +1,10 @@
+import { getValues } from '@/features/analytics/server/queries/sql';
 import { EVENT_COLUMNS, FILTER_COLUMNS, SEGMENT_TYPES, SESSION_COLUMNS } from '@/lib/constants';
 import { getQueryFilters, parseRequest } from '@/lib/request';
 import { badRequest, json, unauthorized } from '@/lib/response';
 import { fieldsParam, searchParams, withDateRange } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
 import { getWebsiteSegments } from '@/queries/prisma';
-import { getValues } from '@/features/analytics/server/queries/sql';
 
 export async function GET(
   request: Request,

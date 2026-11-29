@@ -1,7 +1,7 @@
 'use client';
 import { Column, Dialog, type ModalProps } from '@talivia/react-zen';
-import { SessionProfile } from '@/features/analytics/workbench/sessions/SessionProfile';
 import { AppModal } from '@/components/common/AppModal';
+import { SessionProfile } from '@/features/analytics/workbench/sessions/SessionProfile';
 
 export interface SessionModalProps extends Omit<ModalProps, 'isOpen' | 'onOpenChange'> {
   websiteId: string;

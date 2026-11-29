@@ -1,7 +1,7 @@
+import { getWebsiteDateRange } from '@/features/analytics/server/queries/sql';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { canViewWebsite } from '@/permissions';
-import { getWebsiteDateRange } from '@/features/analytics/server/queries/sql';
 
 export async function GET(
   request: Request,

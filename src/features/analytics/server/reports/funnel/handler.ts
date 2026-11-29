@@ -1,8 +1,8 @@
+import { type FunnelParameters, getFunnel } from '@/features/analytics/server/queries/sql';
 import { getQueryFilters, parseRequest, setWebsiteDate } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { reportResultSchema } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
-import { type FunnelParameters, getFunnel } from '@/features/analytics/server/queries/sql';
 
 export async function POST(request: Request) {
   const { auth, body, error } = await parseRequest(request, reportResultSchema);

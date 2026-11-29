@@ -1,1 +1,1 @@
-export { GET, POST, DELETE } from '@/features/share/server/id/[shareId]/handler';
+export { DELETE, GET, POST } from '@/features/share/server/id/[shareId]/handler';

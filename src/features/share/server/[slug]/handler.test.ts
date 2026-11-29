@@ -1,8 +1,8 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 import { ENTITY_TYPE } from '@/lib/constants';
+import { getShareableWebsite, getShareByCode } from '@/queries/prisma';
 import { getLink } from '@/queries/prisma/link';
 import { getPixel } from '@/queries/prisma/pixel';
-import { getShareableWebsite, getShareByCode } from '@/queries/prisma';
 import { GET } from './handler';
 
 vi.mock('@/lib/prisma', () => ({

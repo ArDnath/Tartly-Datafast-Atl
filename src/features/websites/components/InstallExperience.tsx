@@ -23,8 +23,6 @@ export interface InstallVerifyState {
   installed: boolean;
   eventCount: number;
   lastEventAt: string | null;
-  /** True when the collector is locked until the workspace subscribes. */
-  requiresPayment?: boolean;
 }
 
 interface InstallExperienceProps {
@@ -45,22 +43,6 @@ function hostTabLabel(title: string) {
 
 function isSupportedHost(host: PreflightResponse['host']) {
   return ['nextjs', 'vercel', 'netlify', 'cloudflare'].includes(host.id);
-}
-
-function detectedHostCopy(host: PreflightResponse['host'] | null) {
-  if (!host) {
-    return 'Choose the host that matches your site.';
-  }
-
-  if (isSupportedHost(host) && host.confidence !== 'low') {
-    return `Detected ${host.label}. Choose another host if that is not right.`;
-  }
-
-  if (host.id !== 'unknown') {
-    return `We detected ${host.label}, but its first-party guide is not available yet. Choose the closest host below.`;
-  }
-
-  return 'Choose the host that matches your site.';
 }
 
 export function InstallExperience({
@@ -87,6 +69,8 @@ export function InstallExperience({
     label: 'Unknown host',
     confidence: 'low' as const,
   };
+  const showDetected =
+    Boolean(preflight) && isSupportedHost(detectedHost) && detectedHost.confidence !== 'low';
   const recommendedMode = preflight?.recommendedMode ?? 'standard';
   const mode: InstallMode = manualMode ?? recommendedMode;
   const firstPartyGuide =
@@ -148,6 +132,7 @@ export function InstallExperience({
     context: installContext,
     websiteUrl,
     detectedHost: detectedHost.label,
+    detectedHostId: detectedHost.id,
     policy: preflight?.csp,
   });
 
@@ -276,7 +261,7 @@ export function InstallExperience({
       );
     }
 
-    return <p className={styles.note}>No security-policy changes needed.</p>;
+    return null;
   }
 
   function renderCodeBlock({
@@ -284,13 +269,11 @@ export function InstallExperience({
     label,
     path,
     code: blockCode,
-    language,
   }: {
     key: string;
     label: string;
     path: string;
     code: string;
-    language: string;
   }) {
     const useTextField = variant === 'settings' && key === 'snippet';
 
@@ -301,7 +284,13 @@ export function InstallExperience({
             <span className={styles.codeLabel}>{label}</span>
             <span className={styles.codePath}>{path}</span>
           </div>
-          <span className={styles.codeLanguage}>{language}</span>
+          <button
+            type="button"
+            className={styles.copyButton}
+            onClick={() => void copy(key, blockCode)}
+          >
+            {copiedKey === key ? 'Copied' : `Copy ${label.toLowerCase()}`}
+          </button>
         </div>
 
         {useTextField ? (
@@ -321,26 +310,15 @@ export function InstallExperience({
           </pre>
         )}
 
-        <div className={styles.codeFooter}>
-          <button
-            type="button"
-            className={styles.copyButton}
-            onClick={() => void copy(key, blockCode)}
-          >
-            {copiedKey === key ? 'Copied' : `Copy ${label.toLowerCase()}`}
-          </button>
-          <span className={styles.copyFeedback} aria-live="polite">
-            {copiedKey === key ? `${label} copied` : ''}
-          </span>
-        </div>
+        <span className={styles.copyFeedback} aria-live="polite">
+          {copiedKey === key ? `${label} copied` : ''}
+        </span>
       </section>
     );
   }
 
   const installBlock = (
     <section className={styles.installBlock} aria-label="Install code">
-      {preflight && <p className={styles.detected}>{detectedHostCopy(detectedHost)}</p>}
-
       <div className={styles.tabs} role="tablist" aria-label="Install target">
         {(mode === 'first-party' ? FIRST_PARTY_GUIDES : STANDARD_GUIDES).map(item => {
           const active = item.slug === guide.slug;
@@ -402,12 +380,6 @@ export function InstallExperience({
                   Paste into Cursor, Claude Code, Codex, or any coding agent
                 </span>
               </div>
-              <span className={styles.codeLanguage}>text</span>
-            </div>
-            <pre className={`${styles.codeBlock} ${styles.agentPrompt}`}>
-              <code>{agentPrompt}</code>
-            </pre>
-            <div className={styles.codeFooter}>
               <button
                 type="button"
                 className={styles.copyButton}
@@ -415,10 +387,13 @@ export function InstallExperience({
               >
                 {copiedKey === 'agent-prompt' ? 'Copied' : 'Copy agent prompt'}
               </button>
-              <span className={styles.copyFeedback} aria-live="polite">
-                {copiedKey === 'agent-prompt' ? 'Agent prompt copied' : ''}
-              </span>
             </div>
+            <pre className={`${styles.codeBlock} ${styles.agentPrompt}`}>
+              <code>{agentPrompt}</code>
+            </pre>
+            <span className={styles.copyFeedback} aria-live="polite">
+              {copiedKey === 'agent-prompt' ? 'Agent prompt copied' : ''}
+            </span>
           </section>
         ) : (
           <>
@@ -429,7 +404,6 @@ export function InstallExperience({
                   label: file.label,
                   path: file.path,
                   code: file.code,
-                  language: file.language,
                 }),
               )}
 
@@ -441,7 +415,6 @@ export function InstallExperience({
                   ? guide.firstParty?.snippetPath || 'Shared layout'
                   : guide.filePath,
               code,
-              language: mode === 'first-party' ? 'html' : guide.language,
             })}
 
             {mode === 'first-party' && guide.firstParty && (
@@ -452,25 +425,30 @@ export function InstallExperience({
             )}
           </>
         )}
-
-        <Link className={styles.guideLink} href={`/docs/install#${guide.slug}`}>
-          Open the {guide.title} guide
-        </Link>
       </div>
+
+      <p className={styles.guideRow}>
+        {showDetected && <>Detected {detectedHost.label}. </>}
+        <Link className={styles.guideLink} href={`/docs/install#${guide.slug}`}>
+          Follow the {hostTabLabel(guide.title)} guide
+        </Link>
+      </p>
     </section>
   );
 
   const toolsBlock = (
     <div className={styles.tools}>
       <div className={styles.toolActions}>
-        <button
-          type="button"
-          className={styles.secondaryButton}
-          onClick={() => void check()}
-          aria-busy={loading}
-        >
-          {loading ? 'Checking…' : variant === 'settings' ? 'Re-check install' : 'Re-check'}
-        </button>
+        {!verify && (
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            onClick={() => void check()}
+            aria-busy={loading}
+          >
+            {loading ? 'Checking…' : variant === 'settings' ? 'Re-check install' : 'Re-check'}
+          </button>
+        )}
         <button
           type="button"
           className={styles.secondaryButton}
@@ -505,10 +483,6 @@ export function InstallExperience({
       detail = `${verify.eventCount.toLocaleString('en-US')} event${
         verify.eventCount === 1 ? '' : 's'
       } received. Live verification reads the event store.`;
-    } else if (verify.requiresPayment) {
-      title = 'Snippet ready. Events start after checkout.';
-      detail =
-        'The collector is locked until this workspace has an active plan. Finish the plan step, then open your site once to confirm the first event.';
     } else if (firstPartyInstalled) {
       title = 'First-party install detected';
       detail = 'Open your site once to send the first event.';
@@ -528,7 +502,14 @@ export function InstallExperience({
           {verifyError && <p className={styles.error}>{verifyError}</p>}
         </div>
         {onCheckVerify && (
-          <button type="button" className={styles.statusAction} onClick={onCheckVerify}>
+          <button
+            type="button"
+            className={styles.statusAction}
+            onClick={() => {
+              void check();
+              onCheckVerify();
+            }}
+          >
             Check now
           </button>
         )}

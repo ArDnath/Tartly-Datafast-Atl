@@ -1,11 +1,11 @@
 import { startOfMinute, subMinutes } from 'date-fns';
 import { z } from 'zod';
+import { getRealtimeData } from '@/features/analytics/server/queries/sql';
 import { REALTIME_RANGE } from '@/lib/constants';
 import { getQueryFilters, parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { timezoneParam, unitParam } from '@/lib/schema';
 import { canViewWebsite } from '@/permissions';
-import { getRealtimeData } from '@/features/analytics/server/queries/sql';
 
 const schema = z.object({
   timezone: timezoneParam.optional(),

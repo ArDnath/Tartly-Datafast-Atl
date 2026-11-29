@@ -1,6 +1,6 @@
 import type { Metadata } from 'next';
-import { headers } from 'next/headers';
 import localFont from 'next/font/local';
+import { headers } from 'next/headers';
 import { Suspense } from 'react';
 import { BRAND } from '@/lib/brand';
 import { getBaseUrl } from '@/lib/get-base-url';

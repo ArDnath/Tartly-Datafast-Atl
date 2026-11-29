@@ -4,6 +4,8 @@ import Link from 'next/link';
 import { BRAND } from '@/lib/brand';
 import { formatEvents, formatOneTimePrice, PLANS } from '@/lib/plans';
 import { Navbar } from './Navbar';
+import { PRICING_HEADLINE, PRICING_SUBHEADLINE } from './pricingCopy';
+import { CapacityAddOns } from './sections/CapacityAddOns';
 import { PricingPlans } from './sections/PricingPlans';
 
 const pricingTeaser = PLANS.map(
@@ -21,13 +23,14 @@ export function PricingPage() {
       <Navbar onLandingPage={false} />
 
       <main className="flex flex-1 items-center px-6 pt-20 pb-8">
-        <div className="mx-auto w-full max-w-5xl">
+        <div className="mx-auto w-full max-w-7xl">
           <div className="mx-auto max-w-2xl text-center">
             <p className="lp-eyebrow">Pricing</p>
-            <h1 className="lp-display mt-3 text-4xl sm:text-5xl">Simple pricing</h1>
+            <h1 className="lp-display mt-3 text-4xl whitespace-pre-line text-balance sm:text-5xl md:text-6xl">
+              {PRICING_HEADLINE}
+            </h1>
             <p className="mx-auto mt-3 max-w-xl text-sm/6 text-lp-fg-muted">
-              Three lifetime plans. No free tier and no monthly plan fee. Pay once, then add
-              capacity only if you need it.
+              {PRICING_SUBHEADLINE}
             </p>
             <p className="mx-auto mt-2 font-mono text-[10px] font-semibold tracking-[0.08em] text-lp-fg-muted uppercase">
               {pricingTeaser}
@@ -35,6 +38,7 @@ export function PricingPage() {
           </div>
 
           <PricingPlans compact headingAs="h2" />
+          <CapacityAddOns className="mx-auto mt-4 max-w-7xl" />
 
           <p className="mt-6 text-center font-mono text-[10px] font-semibold tracking-[0.12em] text-lp-fg-muted uppercase">
             One-time payment · no subscription · add-ons billed monthly ·{' '}

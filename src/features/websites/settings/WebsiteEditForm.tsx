@@ -13,6 +13,7 @@ import { useMessages, useUpdateQuery } from '@/components/hooks';
 import { useWebsite } from '@/features/websites/hooks/useWebsite';
 import { normalizeWebsiteDomainInput } from '@/features/websites/lib/website-domain';
 import { DOMAIN_REGEX } from '@/lib/constants';
+import { describePlansWithFeature } from '@/lib/plans';
 
 export function WebsiteEditForm({
   websiteId,
@@ -85,7 +86,8 @@ export function WebsiteEditForm({
           Session replay
         </Switch>
         <Text color="muted">
-          Pro plan. Records masked sessions after the tracker loads; inputs are masked by default.
+          {describePlansWithFeature('session_replay')} plan. Records masked sessions after the
+          tracker loads; inputs are masked by default.
         </Text>
       </Row>
       <FormButtons>

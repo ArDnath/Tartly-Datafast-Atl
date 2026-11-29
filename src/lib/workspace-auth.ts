@@ -260,7 +260,7 @@ export async function createWorkspaceForUser({
   name,
   slug,
   logoUrl,
-  planId = 'starter',
+  planId = 'solo',
 }: {
   userId: string;
   name: string;

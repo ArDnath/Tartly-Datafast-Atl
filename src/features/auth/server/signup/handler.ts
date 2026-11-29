@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-import { resolveAuthSession } from '@/lib/auth-session';
+import { isOnboardingRequired } from '@/features/auth/server/post-signin';
 import { getSessionTokenFromRequest } from '@/lib/auth-cookie';
+import { resolveAuthSession } from '@/lib/auth-session';
 import { getPublicOrigin } from '@/lib/get-base-url';
 import { logger } from '@/lib/logger';
-import { isOnboardingRequired } from '@/features/auth/server/post-signin';
 import { resolveStartDestination } from './handoff';
 
 /**

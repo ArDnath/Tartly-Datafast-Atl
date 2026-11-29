@@ -1,7 +1,7 @@
+import { getWebsiteImports } from '@/features/websites/server/queries/websiteImport';
 import { parseRequest } from '@/lib/request';
 import { json, unauthorized } from '@/lib/response';
 import { canManageWebsiteIntegrations } from '@/permissions';
-import { getWebsiteImports } from '@/features/websites/server/queries/websiteImport';
 
 export async function GET(
   request: Request,

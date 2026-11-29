@@ -4,6 +4,7 @@ import { BRAND } from '@/lib/brand';
 import { formatUsd, getPlan, PLANS, PLAN_UPGRADES } from '@/lib/plans';
 import { Reveal } from '../motion/Reveal';
 import { ScrollFloat } from '../motion/ScrollFloat';
+import { CapacityAddOns } from './CapacityAddOns';
 
 const planPrices = PLANS.map(plan => `${plan.name} is ${formatUsd(plan.priceCents)} once`).join(
   '. ',
@@ -127,6 +128,7 @@ export function FaqSection() {
                 </details>
               </Reveal>
             ))}
+            <CapacityAddOns />
           </div>
         </div>
       </div>

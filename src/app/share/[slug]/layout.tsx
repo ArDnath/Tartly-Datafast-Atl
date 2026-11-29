@@ -1,5 +1,5 @@
-import { ShareProvider } from '@/features/share/ShareProvider';
 import type { Metadata } from 'next';
+import { ShareProvider } from '@/features/share/ShareProvider';
 
 export const metadata: Metadata = {
   robots: {

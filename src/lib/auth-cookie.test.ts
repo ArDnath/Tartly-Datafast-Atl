@@ -1,9 +1,9 @@
-import { beforeEach, afterEach, expect, test, vi } from 'vitest';
+import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 import {
   clearSessionCookie,
   getSessionTokenFromRequest,
-  serializeSessionCookie,
   SESSION_COOKIE,
+  serializeSessionCookie,
 } from '@/lib/auth-cookie';
 
 function requestWithCookie(value: string) {

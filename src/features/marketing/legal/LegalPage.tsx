@@ -1,7 +1,7 @@
 import Link from 'next/link';
 import { BrandWordmark } from '@/components/brand/BrandMark';
-import { BRAND } from '@/lib/brand';
 import { LEGAL_DOCUMENTS, type LegalDocument } from '@/features/marketing/legal/legal-content';
+import { BRAND } from '@/lib/brand';
 import styles from './Legal.module.css';
 
 export function LegalIndexPage() {
