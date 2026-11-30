@@ -161,7 +161,7 @@ jobs:
       # scans below run regardless.
       - name: Initialize CodeQL
         if: vars.GHAS_ENABLED == 'true' || github.event.repository.private != true
-        uses: github/codeql-action/init@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           languages: javascript-typescript
           build-mode: none
@@ -169,7 +169,7 @@ jobs:
 
       - name: Analyze with CodeQL
         if: vars.GHAS_ENABLED == 'true' || github.event.repository.private != true
-        uses: github/codeql-action/analyze@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           category: /language:javascript-typescript
 
@@ -194,7 +194,7 @@ jobs:
 
       - name: Upload Trivy SARIF
         if: always() && hashFiles('trivy-results.sarif') != '' && (vars.GHAS_ENABLED == 'true' || github.event.repository.private != true)
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-results.sarif
           category: trivy
@@ -204,7 +204,7 @@ jobs:
       # step is blocking again.
       - name: Dependency review
         if: github.event_name == 'pull_request' && (vars.GHAS_ENABLED == 'true' || github.event.repository.private != true)
-        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5
         with:
           fail-on-severity: high
           comment-summary-in-pr: never
@@ -287,7 +287,7 @@ jobs:
 
       - name: Upload blocking image scan SARIF
         if: always() && hashFiles('trivy-image-blocking.sarif') != '' && (vars.GHAS_ENABLED == 'true' || github.event.repository.private != true)
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-image-blocking.sarif
           category: trivy-image-blocking
@@ -305,7 +305,7 @@ jobs:
 
       - name: Upload full image inventory SARIF
         if: always() && hashFiles('trivy-image.sarif') != '' && (vars.GHAS_ENABLED == 'true' || github.event.repository.private != true)
-        uses: github/codeql-action/upload-sarif@33d7b85da1a04171e211befe2c739303b9a4c066 # v4
+        uses: github/codeql-action/upload-sarif@915412ff23e8b7659517e607487dbeae018f2934 # v4
         with:
           sarif_file: trivy-image.sarif
           category: trivy-image
