@@ -30,19 +30,6 @@ updates:
         exclude-patterns: ["@biomejs/biome"]
     labels: [dependencies, security]
 
-  - package-ecosystem: github-actions
-    directory: /
-    schedule:
-      interval: weekly
-      day: monday
-      time: "05:15"
-      timezone: UTC
-    open-pull-requests-limit: 5
-    groups:
-      github-actions:
-        patterns: ["*"]
-    labels: [dependencies, ci]
-
   - package-ecosystem: docker
     directory: /
     schedule:

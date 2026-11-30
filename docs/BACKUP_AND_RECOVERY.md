@@ -5,6 +5,13 @@ usage, audit, and attribution row. ClickHouse holds the analytics event store,
 event/session data, and replay payloads. There is no managed point-in-time
 restore; the operator owns the backup and restore process.
 
+> **2026-11-30 scope change:** the VPS deploy automation was removed and the
+> production target is being changed. The backup script and the restore
+> procedures below are retained as the last proven VPS runbook, but the cron,
+> the automatic pre-deploy dump and the off-host copy are **not configured for
+> the new environment**. Backup for the new environment is **BLOCKED** on the
+> operator's chosen host; do not claim a current backup exists.
+
 ## Targets
 
 | Item                           | Target                                                           |
@@ -22,7 +29,9 @@ The backup timer is installed by the operator:
 17 */6 * * * deploy cd /opt/tartly/runtime && BACKUP_DIR=/opt/tartly/backups ./backup.sh >> /var/log/tartly-backup.log 2>&1
 ```
 
-The pre-deploy dump is automatic and blocks a deploy if it fails.
+The former automatic pre-deploy dump was retired with the VPS deploy on
+2026-11-30. For the new environment, take and record a dump before any
+migration or release until an automated pre-change step exists.
 
 ## What is backed up
 
@@ -195,15 +204,18 @@ Then:
 
 Do not claim a restore succeeded because a command exited 0.
 
-## Bad deploy rollback
+## Bad release rollback
 
-1. Redeploy the previous known-good commit:
-   `gh workflow run deploy.yml -f sha=<previous-sha> -f allow_previous=true`.
-2. If the deploy included a migration, prefer a corrective forward migration.
-   If data must be restored, use the pre-deploy dump above; migrations are
-   forward-only.
-3. Re-run readiness and the smoke checks.
-4. Record the incident and both SHAs in `docs/PHASES.md`.
+There is no automated deploy to roll back to as of 2026-11-30. The rollback
+steps below apply only to the retired VPS host and are kept for provenance.
+
+1. If a release included a migration, prefer a corrective forward migration.
+   Migrations are forward-only; restore data only from a recorded pre-change
+   dump.
+2. Re-run `/api/health/live` and `/api/health/ready` on the target host after
+   recovery, and verify the running version out of band.
+3. Record the incident, both revisions and the recovery evidence in
+   `docs/PHASES.md`.
 
 ## Secrets
 

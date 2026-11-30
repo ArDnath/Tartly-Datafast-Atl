@@ -6,7 +6,9 @@
   the core tracking path is proven end to end; gates R2–R7 below are open. The
   2026-11-29 owner decision replaced the two monthly plans with three one-time
   lifetime plans; R4 is re-opened against that model until live Dodo proof and
-  add-on cost proof exist.
+  add-on cost proof exist. On 2026-11-30 the owner removed all CI/CD and the
+  VPS deploy path; R1 is re-opened until the new production environment has a
+  verified gate.
 - **This is the only forward-looking readiness plan.** `docs/PHASES.md` is the
   historical record; `docs/LAUNCH_CHECKLIST.md` is the derived sign-off sheet;
   `docs/production/LEAK_REGISTER.md` holds the isolation controls.
@@ -27,7 +29,7 @@ is not a gate; it is a precondition.
 
 | Gate | Name              | Pass condition (evidence, not opinion)                                                                                                                                                                                                             |
 | ---- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| R1   | Code and pipeline | `pnpm gate` green on `main`; CI green; every open dependency update can pass CI; no red deploy on the current head.                                                                                                                                |
+| R1   | Code and pipeline | `pnpm gate` green locally on the release revision; automated checks and deploy retired 2026-11-30 — **BLOCKED** until the new production environment defines them.                                                                                 |
 | R2   | Tenant isolation  | A live A/B probe shows 401/403/404 and zero data for every cross-workspace and cross-website attempt; leak register rows L1–L5 are VERIFIED.                                                                                                       |
 | R3   | Data lifecycle    | Seeded old rows are actually deleted by the analytics retention job; account and website deletion purge every store; a restore from an off-host backup succeeds.                                                                                   |
 | R4   | Money             | Real Dodo test-mode checkouts for each one-time lifetime plan and forward upgrade, signed webhook entitlement, add-on purchase/cancellation, portal visit, and replayed webhook are recorded; add-on cost proof is in `docs/PRICING_ECONOMICS.md`. |
@@ -52,16 +54,16 @@ the phase.
 
 ### PR-0 — Truth, hygiene, green CI (gate R1)
 
-| Task                                                               | Status   | Exit evidence                                                               |
-| ------------------------------------------------------------------ | -------- | --------------------------------------------------------------------------- |
-| One readiness plan, one docs index, one leak register              | VERIFIED | this file, `docs/README.md`, leak register                                  |
-| Plan facts generated, not restated                                 | VERIFIED | `pnpm docs:check` + `src/lib/plan-facts.test.ts`                            |
-| Stale website limits corrected (retired Pro = 20)                  | VERIFIED | Historical PR-0 fix; current limits are generated from `src/lib/plans.ts`   |
-| Pin the formatter so dependency PRs can pass                       | VERIFIED | `@biomejs/biome` = `2.6.6`; Dependabot ignores Biome; #58/#59/#60/#62 green |
-| Production build has no external network dependency                | VERIFIED | Inter is bundled in `src/fonts/`; `next/font/local`; build passes           |
-| Deploy-lock recovery documented for a cancelled build              | VERIFIED | `docs/RUNBOOK.md` → "another deploy is already running"                     |
-| Deploy script survives rollback revisions (no stdin capture)       | VERIFIED | `scripts/deploy-script.test.mjs`; rollback run 43936817147                  |
-| Current `main` deploy run is green (not a lock-contention failure) | VERIFIED | run 43934092294 for `2e88ca5`; readiness returns that SHA                   |
+| Task                                                               | Status   | Exit evidence                                                                     |
+| ------------------------------------------------------------------ | -------- | --------------------------------------------------------------------------------- |
+| One readiness plan, one docs index, one leak register              | VERIFIED | this file, `docs/README.md`, leak register                                        |
+| Plan facts generated, not restated                                 | VERIFIED | `pnpm docs:check` + `src/lib/plan-facts.test.ts`                                  |
+| Stale website limits corrected (retired Pro = 20)                  | VERIFIED | Historical PR-0 fix; current limits are generated from `src/lib/plans.ts`         |
+| Pin the formatter so dependency PRs can pass                       | VERIFIED | `@biomejs/biome` = `2.6.6`; Dependabot ignores Biome; #58/#59/#60/#62 green       |
+| Production build has no external network dependency                | VERIFIED | Inter is bundled in `src/fonts/`; `next/font/local`; build passes                 |
+| Deploy-lock recovery documented for a cancelled build              | VERIFIED | `docs/RUNBOOK.md` → "another deploy is already running"                           |
+| Deploy script survives rollback revisions (no stdin capture)       | VERIFIED | Historical: `scripts/deploy-script.test.mjs`, run 43936817147; removed 2026-11-30 |
+| Current `main` deploy run is green (not a lock-contention failure) | VERIFIED | Historical: run 43934092294 for `2e88ca5`; VPS path retired 2026-11-30            |
 
 ### PR-1 — Isolation and data lifecycle (gates R2, R3)
 
@@ -113,7 +115,7 @@ Nothing in this phase exists today; it is the largest unmitigated risk.
 | Disk alert at 75% and 85%                                | NOT STARTED | test notification recorded                      |
 | Kafka worker heartbeat / consumer lag alert              | NOT STARTED | forced pause produces an alert                  |
 | Cron completion alert (daily jobs silent for 26 h)       | NOT STARTED | skipped run produces an alert                   |
-| Failed deploy alert                                      | NOT STARTED | failed workflow notification received           |
+| Failed release alert                                     | NOT STARTED | notification received from the new environment  |
 | Encrypted off-host backup copy (S3/B2, not the same VPS) | BLOCKED     | object listing + checksum; restore drill passes |
 | Documented on-call contact and escalation                | NOT STARTED | `docs/RUNBOOK.md` updated with a named contact  |
 
@@ -188,7 +190,9 @@ release gate on their own.
 ## 4. Ownership and human actions
 
 Everything below needs a human. Engineering work continues around it; none of
-these may be silently skipped.
+these may be silently skipped. The VPS rows are historical after 2026-11-30:
+the new production host, its access path and its backup target are all
+**BLOCKED** on the owner's environment decision.
 
 | Gate | What we need                                                                                                                                 | Where the steps live                                    |
 | ---- | -------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------- |
@@ -213,21 +217,27 @@ observed numbers; until then they are the alert thresholds we build against.
 | Worker / cron health         | heartbeat fresh; each daily job completes | 5 min / 26 h        |
 | Host disk                    | < 75% normal, < 85% warning               | immediate           |
 | Backup freshness             | newest backup < 7 h old                   | 8 h                 |
-| Deploy                       | every `main` deploy succeeds              | immediate           |
+| Release                      | every manual release is verified          | operator-reported   |
 
 A signal without an alert is not monitored. A target without a recorded
 measurement is a guess; label it as one.
 
-## 6. Release ritual (every deploy)
+## 6. Release ritual (every release)
 
-1. `pnpm gate` green locally; CI green on the branch.
+No automated deploy exists after 2026-11-30; the new production target is
+**BLOCKED** on an owner decision. Until it is provisioned, apply this ritual
+manually and label unrun steps **UNVERIFIED**:
+
+1. `pnpm gate` green locally on the exact revision to release.
 2. Migrations reviewed separately from behaviour changes.
-3. A pre-deploy PostgreSQL dump exists and its timestamp is recorded.
-4. The rollback SHA is recorded in `docs/PHASES.md` before the deploy starts.
-5. Deploy; verify `/api/health/ready` returns the exact target SHA.
-6. Run the public smoke (`scripts/deploy-smoke.mjs`).
+3. A pre-change PostgreSQL dump exists and its timestamp is recorded.
+4. The rollback revision is recorded in `docs/PHASES.md` before the change.
+5. Apply the release with the new environment's own procedure; verify
+   `/api/health/ready` and the running version out of band.
+6. Run a public-route smoke check from the new host; the retired
+   `scripts/deploy-smoke.mjs` no longer exists.
 7. Update the evidence ledger above if a gate changed state.
-8. Record the outcome in `docs/PHASES.md` (deployed SHA, run ID, caveats).
+8. Record the outcome in `docs/PHASES.md` (revision, evidence, caveats).
 
 ## 7. Change control
 
@@ -244,10 +254,11 @@ measurement is a guess; label it as one.
 
 ## 8. Status history
 
-| Date       | Change                                                                                                                                                                                         |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 2026-11-16 | Program created; supersedes four overlapping readiness documents.                                                                                                                              |
-| 2026-11-17 | R1 pipeline evidence recorded; deploy stdin bug found and fixed.                                                                                                                               |
-| 2026-11-25 | Green dependency PRs #86/#87 landed as `1222715` and deployed; production revision updated.                                                                                                    |
-| 2026-11-29 | QA hardening: billing payment confirmation, collector idempotency, signature compatibility; R4 still blocked by Dodo IP allowlist.                                                             |
-| 2026-11-29 | Owner lifetime-pricing decision recorded across facts/docs/OpenAPI/copy; R4 re-opened for one-time plans, upgrades, add-on cancellation and cost proof. No live-provider verification claimed. |
+| Date       | Change                                                                                                                                                                                                                            |
+| ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-11-16 | Program created; supersedes four overlapping readiness documents.                                                                                                                                                                 |
+| 2026-11-17 | R1 pipeline evidence recorded; deploy stdin bug found and fixed.                                                                                                                                                                  |
+| 2026-11-25 | Green dependency PRs #86/#87 landed as `1222715` and deployed; production revision updated.                                                                                                                                       |
+| 2026-11-29 | QA hardening: billing payment confirmation, collector idempotency, signature compatibility; R4 still blocked by Dodo IP allowlist.                                                                                                |
+| 2026-11-29 | Owner lifetime-pricing decision recorded across facts/docs/OpenAPI/copy; R4 re-opened for one-time plans, upgrades, add-on cancellation and cost proof. No live-provider verification claimed.                                    |
+| 2026-11-30 | Owner removed CI/CD and the VPS deploy path: 3 workflows, CodeQL config, deploy automation and CI status checks deleted; GitHub deploy secrets and variables deleted. R1 and leak row L14 re-opened; R6 needs a new release path. |
