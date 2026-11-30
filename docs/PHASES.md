@@ -7,7 +7,7 @@
   `.github/rulesets/main-protection.json`)
 - **Upstream:** <https://github.com/talivia-group/talivia> (MIT, `upstream`),
   forked locally at `/home/ariyaman/Dev/fight/efforts/revenuelens`
-- **Last updated:** 2026-11-29
+- **Last updated:** 2026-11-30
 - **Current phase:** production-readiness phase **PR-0** in
   [`docs/PRODUCTION_READINESS.md`](PRODUCTION_READINESS.md). All product phases
   0–12 are implemented and deployed; the remaining work is release gates R1–R7.
@@ -45,6 +45,41 @@
 
 Append-only. Newest first. Every entry states what was proven, what remains
 **UNVERIFIED**, and what was **N/A**. Do not edit old entries; add a new one.
+
+## 2026-11-30 — Repository hygiene: green PR merged, stale PRs and branches closed
+
+- Squash-merged PR #59 (`rollup-plugin-node-externals` 8.1.2 → 9.0.1) after
+  `gh pr checks 59 --watch` reported all five checks passing (CI run
+  `46397256453`).
+- Audited every open PR and closed #73, #81, #82, #60, #62, #90, #91, #92 and
+  the Dependabot re-creation #94 as superseded. Each stale PR was cut before
+  #59 and would have reverted `rollup-plugin-node-externals@9`, or duplicated
+  readiness evidence already recorded in `docs/PRODUCTION_READINESS.md` and
+  `docs/PHASES.md`. PR #82 would also have vendored ~6.6k lines of patched
+  picomatch even though current `main` passes the production dependency audit.
+- Consolidated the still-intended updates into `chore/deps-consolidated`:
+  `@rollup/plugin-node-resolve` ^16.0.3, `ts-morph` ^28.0.0, `colord` ^2.14.1,
+  `next-intl` 4.16.2, `@types/react` ^19.3.3, plus the CodeQL v4 and
+  dependency-review v5 pinned action SHA bumps. `pnpm install --lockfile-only`
+  regenerated the lockfile without downgrading `rollup-plugin-node-externals@9`.
+- Deleted 19 fully landed local branches, six temporary PR refs, two clean
+  stale worktrees, and every stale `origin/*` branch. `origin` now holds only
+  `main` and the preserved `feature/landing-first-load-skeleton` branch.
+- Preserved, not dropped: `stash@{0}` "backup: landing page redesign (undo
+  requested)" and `stash@{1}` "wip: ui-sdk deps + R1 blocked audit notes". The
+  landing-skeleton branch is pushed for safekeeping but deliberately has no
+  PR, because its UI work was explicitly undone.
+- Proof: `pnpm gate` on the dependency branch → exit 0 (format, lint,
+  typecheck, docs, 246 test files / 1299 tests passed and 1 skipped,
+  deploy-script/smoke checks, production build); log
+  `/tmp/opencode/gate-deps-consolidated.log`. CI run `46400964276`
+  for PR #95 → five passes: Verify 8m58s, Security 1m39s, Container build and
+  image scan 13m58s, CodeQL, Trivy. PR #95 squash-merged as `06bf4a8`; local
+  `main` fast-forwarded and equals `origin/main`.
+- **N/A:** no application code, schema, tenant-isolation, or plan-limit change;
+  R4–R7 gates are unchanged from the 2026-11-29 readiness record.
+- Shutdown was requested again in this session and deliberately not performed;
+  the machine is left running so the final state can be verified.
 
 ## 2026-11-29 — Upgrade settings UI with `@ui-sdk` and neutralize app-shell pink
 
