@@ -25,9 +25,10 @@ For every feature, bug fix, or phase slice:
 5. **Build** code and tests together.
 6. **Tick the gate** in the PR description while working, not afterwards.
 7. **Run** `pnpm gate` locally (format, lint, typecheck, docs:check, tests,
-   deploy-script and smoke checks, production build). Fix everything; never
-   merge red.
-8. **Push**, open a PR, wait for CI, squash/merge, delete the branch.
+   remaining script checks, production build). Fix everything; never merge
+   red.
+8. **Push**, open a PR, record the local gate result, squash/merge with the
+   branch rules, delete the branch. No hosted CI exists after 2026-11-30.
 9. **Update** `docs/PHASES.md` (status, proof, caveats, next step).
 10. **Repeat** the loop until the phase is complete and the next phase begins.
 
@@ -408,3 +409,29 @@ Rules:
 - [ ] No commit, push or PR was made: the working tree holds extensive
   pre-existing work and the scoped files contain earlier uncommitted pricing
   edits. Human action: stage only this slice once the tree is clean.
+
+## 14. Feature gate record — 2026-11-30 CI/CD removal
+
+- [x] Architecture: no route, handler, service, schema, dependency or
+  tenant-owned data path changed. Only GitHub workflow/config, VPS deploy
+  automation, npm scripts and documentation were removed. REST, OpenAPI and
+  pagination are N/A because no endpoint changed.
+- [x] Validation/data and security/tenancy: N/A for application data; no query
+  or mutation changed. Stored VPS deploy credentials and variables were deleted
+  from GitHub; secret values were never read, printed or copied into the repo.
+  Tenant isolation code and tests are untouched.
+- [x] Reliability/operations: `pnpm gate` was re-run after the removals and
+  exits 0; the retained backup script, branch-rules script and SQL helper still
+  have syntax and unit checks. Deploy automation is intentionally gone: R1, R6
+  and leak row L14 are reopened until the new production environment defines
+  its own release and scanning path.
+- [x] Scale/cost: N/A — no runtime, cache, queue or ingestion path changed.
+  Removing hosted runners removes their compute cost. R7 stays UNVERIFIED
+  because no load test was run.
+- [x] Tests: 246 test files / 1299 passed / 1 skipped; format, lint, typecheck,
+  docs, retained script checks and an 80s production build passed. Exact output
+  is in `/tmp/opencode/gate-remove-cicd.log`.
+- [x] History: `docs/PHASES.md` has the dated proof, caveats and next step;
+  readiness and leak register record the reopened gates.
+- [ ] The new production environment, its secrets, backup target and release
+  gate are BLOCKED on an owner decision. No replacement pipeline was invented.

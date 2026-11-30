@@ -4,150 +4,43 @@ Short, concrete procedures for the on-call operator. Every command assumes the
 repository and production environment variables are available. Never paste
 secrets into a ticket or chat.
 
+> **Retired VPS note (2026-11-30):** the deploy automation below was removed;
+> the compose commands remain only for operating the old host manually until
+> it is decommissioned.
+>
 > **Manual compose commands:** `deploy.sh` exports the target SHA as
 > `BUILD_VERSION`. Before manually starting or recreating a container, run
 > `export BUILD_VERSION=$(cat /opt/tartly/runtime/last-deploy)` so Compose uses
 > the image that is actually deployed. Read-only commands (`ps`, `logs`, `exec`,
 > `backup.sh`) do not need it.
 
-## 1. Deploy
+## 1. Deployment
 
-Automatic path: merge a green PR to `main`. The `CI` workflow must pass, then
-`Deploy production` starts automatically for the exact merged SHA. It builds an
-immutable image tagged with the commit SHA, starts and health-checks
-PostgreSQL/Redis/ClickHouse/Kafka, takes a pre-deploy PostgreSQL dump, runs the
-Prisma and ClickHouse migrations, restarts the app and the Kafka-to-ClickHouse
-worker, waits for `/api/health/ready` to report the exact new SHA, and runs the
-public smoke checks. See `docs/CI_CD.md` for the one-time host and secret setup
-and `docs/BACKUP_AND_RECOVERY.md` for the restore path.
+**Retired 2026-11-30.** The `Deploy production` workflow, `deploy.sh`, the VPS
+`Caddyfile` and the ClickHouse low-memory config were removed. No automated
+deployment exists, and the new production target is **BLOCKED** on an owner
+decision. Do not run `gh workflow run deploy.yml`; that workflow no longer
+exists.
 
-An automatic deploy is refused if a newer commit reached `main` before it
-started. The newest deploy wins; the stale run fails without touching the host.
+Until a new target is chosen, the supported change path is:
 
-Manual path (same script, same guarantees):
+1. `pnpm gate` green on the revision to release.
+2. Record the revision and take a pre-change PostgreSQL dump
+   (`docs/BACKUP_AND_RECOVERY.md`).
+3. Apply migrations and start the service with the new target's own procedure,
+   then verify `/api/health/live` and `/api/health/ready`.
+4. Record the outcome in `docs/PHASES.md`.
 
-```bash
-gh workflow run deploy.yml
-gh workflow run deploy.yml -f sha=<40-char-main-sha>
-```
+Steps 2–4 are **UNVERIFIED** for the new environment because no target has
+been provisioned.
 
-After either path:
+## 2. Roll back a release
 
-1. Confirm `/api/health/live` and `/api/health/ready` return 200 and the
-   deployed `version` equals the merged SHA.
-2. Confirm `/`, `/pricing`, `/docs`, `/login`, `/robots.txt`, and
-   `/sitemap.xml` return 200 (the workflow does this automatically).
-3. Sign in, open one dashboard, and confirm one event arrives from a test
-   website.
-4. Keep the previous commit SHA for rollback.
-
-The script logs host headroom before the build and refuses to start with less
-than 10 GB free disk or 768 MB available memory. The image build is bounded at
-40 minutes; the workflow job limit is 50 minutes, so a slow build fails with a
-deploy-script error instead of a silent cancellation.
-
-If all five deploy values are missing, the job skips when `DEPLOY_ENABLED` is
-not `true`; it never attempts an unauthenticated or unpinned-host deploy.
-
-### Deploy step is green but the old SHA still runs
-
-`deploy.sh` is piped to `bash -s` over SSH, so the script arrives on stdin. A
-compose command that inherits stdin can consume the rest of the script; bash
-then reaches EOF and exits 0, the workflow step reports success, and the post
-deploy smoke fails with `version is <old>, expected <new>`. This happened on
-2026-11-16: the ClickHouse readiness probe in the config-restart path had no
-`</dev/null`.
-
-Diagnose by confirming the image exists but the container did not restart:
-
-```bash
-cd /opt/tartly/runtime
-docker image ls tartly-app --format '{{.Tag}} {{.CreatedSince}}'
-cat last-deploy                       # still the previous SHA
-docker inspect runtime-app-1 --format '{{.Config.Image}} {{.State.StartedAt}}'
-```
-
-Fix is a code fix: every command in `deploy.sh` that can read stdin must
-redirect it (`</dev/null`). `scripts/deploy-script.test.mjs` fails the gate if a
-compose invocation loses that redirect. Then re-run the deploy for the same SHA.
-
-The workflow also stages the script into `/tmp/tartly-deploy.XXXXXX` on the host
-and runs it as a file, so a rollback that executes an older revision's script is
-not exposed to this class of bug at all. Keep both guards.
-
-A failed run of an old script also leaves the checkout and the synced runtime
-config at the target revision (the exit status was 0, so the restore trap did not
-fire). After recovering, redeploy the current main SHA so
-`clickhouse/low-memory.xml` returns to the committed version.
-
-### Deploy fails with "another deploy is already running"
-
-`deploy.sh` holds `flock` on `$RUNTIME_DIR/deploy.lock`. The lock prevents two
-deploys from racing, but a deploy cancelled by the workflow timeout can leave
-its remote `bash` (and the `docker build`/`next build` under it) alive. The
-orphan keeps the lock and every later deploy fails in one second.
-
-Diagnose on the host:
-
-```bash
-fuser -v /opt/tartly/runtime/deploy.lock
-ps -eo pid,lstart,cmd | grep -E "deploy.sh|next build|docker.*compose.*build" | grep -v grep
-```
-
-If the holder is an old build (no active deploy run in GitHub Actions), stop it
-so the lock is released, then re-run the deploy:
-
-```bash
-sudo fuser -k /opt/tartly/runtime/deploy.lock   # kills the lock holder
-cd /opt/tartly/runtime && docker compose --env-file .env ps   # confirm services
-gh workflow run deploy.yml -f sha=<main-sha>
-```
-
-Do not delete `deploy.lock` by hand while the holder is alive; the kernel keeps
-it locked and the file is recreated by the next deploy anyway.
-
-Root cause to avoid: a build that waits on an external network call. Fonts are
-bundled (`src/fonts/`), so `next build` no longer fetches them. If a build
-still hangs, capture the step that is waiting before killing it, and record it
-in `docs/PHASES.md`.
-
-### Deploy fails at "fetching origin/main"
-
-`fatal: could not read Username for 'https://github.com'` means the host clone
-uses an HTTPS remote with no credential helper. Do not put a token in the URL.
-
-```bash
-sudo -u deploy git -C /opt/tartly/app remote set-url origin \
-  git@github.com:ArDnath/Tartly-Datafast-Atl.git
-sudo -u deploy git -C /opt/tartly/app config remote.origin.fetch \
-  '+refs/heads/*:refs/remotes/origin/*'
-sudo -u deploy env GIT_TERMINAL_PROMPT=0 git -C /opt/tartly/app ls-remote origin main
-```
-
-Then re-run the deploy workflow for the same SHA. Key creation and the read-only
-deploy-key setup are in `docs/CI_CD.md` → Host repository access.
-
-## 2. Roll back
-
-1. Redeploy the previous known-good commit SHA:
-
-   ```bash
-   gh workflow run deploy.yml -f sha=<previous-40-char-main-sha> -f allow_previous=true
-   ```
-
-2. `allow_previous=true` is required because the target is no longer the
-   current `main` head. Without it the workflow refuses before contacting the
-   host.
-3. `deploy.sh` redeploys the previous SHA automatically when readiness fails
-   during a deploy. A manual rollback must use a SHA that is already on
-   `origin/main`.
-4. Do not reverse a Prisma migration automatically. If the bad deploy included
-   a migration, ship a corrective forward migration. If data is damaged, use
-   the pre-deploy dump in `/opt/tartly/backups/postgres` (see
-   `docs/BACKUP_AND_RECOVERY.md`).
-5. Confirm readiness reports the rolled-back SHA and run the public smoke
-   checks.
-6. Record the incident and SHAs in `docs/PHASES.md`.
+There is no one-command rollback after 2026-11-30. Prefer a corrective forward
+change. If data was damaged, restore from the recorded pre-change dump using
+`docs/BACKUP_AND_RECOVERY.md`, then re-run the health endpoints and record both
+revisions in `docs/PHASES.md`. The retired VPS workflow rollback
+(`allow_previous=true`) is no longer available.
 
 ## 3. Readiness fails (database down)
 
@@ -291,8 +184,9 @@ docker compose --env-file .env exec -T clickhouse clickhouse-client \
 - The container is capped at 2 GB and ClickHouse is capped at 1.5 GB. If the
   kernel OOM-kills it, reduce concurrent analytics use or move ClickHouse to a
   larger host; do not raise the cap without checking total host memory.
-- Schema changes are applied by the one-shot `clickhouse-migrate` service on
-  every deploy. A failed migration stops the deploy before the app restarts.
+- Schema changes are applied by the one-shot `clickhouse-migrate` service.
+  There is no automatic deploy after 2026-11-30; apply migrations deliberately
+  on the new target and verify before switching traffic.
 - Native backups live in `/opt/tartly/backups/clickhouse`.
 - `website_event` has two materialized projections (`url_path`,
   `referrer_domain`). A lightweight `DELETE FROM` is refused while
@@ -301,14 +195,15 @@ docker compose --env-file .env exec -T clickhouse clickhouse-client \
   `ALTER TABLE … DELETE` with `mutations_sync=1` instead. If the job logs
   `retention.clickhouse_failed`, ClickHouse payloads are still present while
   PostgreSQL has been purged; fix the statement before the next run.
-- System log tables (`trace_log`, `query_thread_log`, `session_log`) are
-  **disabled** in `clickhouse/low-memory.xml`, and the metric collectors sample
-  once a minute. On this 2 vCPU host their default write and merge rate held
-  one core continuously with no customer queries running, which starved image
-  builds. Do not re-enable them without measuring CPU on an idle instance first.
-- If `clickhouse` fails to start after a config change, the deploy stops before
-  switching the app. Read `docker compose logs clickhouse` and revert the
-  `config.d` file; the previous image and app are untouched.
+- System log tables (`trace_log`, `query_thread_log`, `session_log`) were
+  **disabled** in the retired `clickhouse/low-memory.xml`, and the metric
+  collectors sampled once a minute. On that 2 vCPU host their default write and
+  merge rate held one core continuously with no customer queries running. Apply
+  an equivalent limit on the new host before enabling these tables; the old
+  config file was removed with the deploy automation.
+- If `clickhouse` fails to start after a config change, read
+  `docker compose logs clickhouse` and revert the config before switching
+  traffic. The former deploy-time guard no longer exists.
 
 ## 15. Backup verification
 
@@ -333,18 +228,18 @@ release gate R6; until it exists, R6 is open in
 Configure one channel (email or webhook) and one receiver who is on call. Every
 alert names the runbook section that resolves it.
 
-| Alert              | Condition                                     | Runbook |
-| ------------------ | --------------------------------------------- | ------- |
-| App down           | `/api/health/ready` fails twice in a row      | §3      |
-| Readiness degraded | 200 but `database != "up"`                    | §3      |
-| Collector errors   | `POST /api/send` 5xx > 1% for 5 min           | §4      |
-| Ingestion stale    | worker heartbeat older than 5 min             | §13     |
-| Consumer lag       | latest event older than 60 s at p95           | §13     |
-| Disk pressure      | host disk > 75% warning, > 85% critical       | §14     |
-| Backup missing     | newest backup older than 8 h                  | §15     |
-| Cron silent        | a daily job has not logged completion in 26 h | §12     |
-| Deploy failed      | `Deploy production` run conclusion is failure | §1, §2  |
-| Certificate expiry | TLS expires in < 14 days                      | —       |
+| Alert              | Condition                                               | Runbook |
+| ------------------ | ------------------------------------------------------- | ------- |
+| App down           | `/api/health/ready` fails twice in a row                | §3      |
+| Readiness degraded | 200 but `database != "up"`                              | §3      |
+| Collector errors   | `POST /api/send` 5xx > 1% for 5 min                     | §4      |
+| Ingestion stale    | worker heartbeat older than 5 min                       | §13     |
+| Consumer lag       | latest event older than 60 s at p95                     | §13     |
+| Disk pressure      | host disk > 75% warning, > 85% critical                 | §14     |
+| Backup missing     | newest backup older than 8 h                            | §15     |
+| Cron silent        | a daily job has not logged completion in 26 h           | §12     |
+| Release failed     | no automated release; operator reports a manual failure | §1, §2  |
+| Certificate expiry | TLS expires in < 14 days                                | —       |
 
 Thresholds are initial targets. Phase PR-5 replaces them with measured values.
 

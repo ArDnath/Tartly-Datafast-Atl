@@ -4699,3 +4699,50 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
   of the pricing screenshots also remain UNVERIFIED.
 - Shutdown was requested but deliberately not performed; this environment was
   left running for verification and follow-up work.
+
+## 2026-11-30 — CI/CD and VPS deploy path removed at owner request
+
+- Owner decision: stop shipping to the VPS; the production environment will
+  change. Full removal was confirmed, including deletion of the stored deploy
+  credentials. Access was already available through the authenticated GitHub
+  CLI (ADMIN on `ArDnath/Tartly-Datafast-Atl`); no credentials were requested
+  or handled.
+- Branch `feature/chore-remove-cicd` from `main` (`71f3db7`). Deleted
+  `.github/workflows/ci.yml`, `deploy.yml`, `release.yml`,
+  `.github/codeql/codeql-config.yml`, `deploy/production/deploy.sh`,
+  `deploy/production/Caddyfile`, `deploy/production/clickhouse/low-memory.xml`,
+  `scripts/deploy-smoke.mjs`, `scripts/deploy-smoke.test.mjs`,
+  `scripts/deploy-script.test.mjs` and `docs/CI_CD.md`. Removed the
+  GitHub Actions entry from `dependabot.yml` and the `required_status_checks`
+  rule from the checked-in ruleset.
+- `package.json`: `gate` now runs `gate:scripts` (syntax checks plus the
+  retained backup/SQL helper tests) instead of `gate:deploy`; `test:deploy` is
+  gone. `backup.sh` and its test were kept deliberately: backups are not CI/CD
+  and leak row L13 remains supported. The compose file and `.env.example` are
+  retained as a stack reference only, not a deploy path.
+- Live GitHub proof: `main-protection` ruleset `27043347` was updated from
+  `["deletion","non_fast_forward","required_linear_history","pull_request",
+  "required_status_checks"]` to
+  `["deletion","non_fast_forward","required_linear_history","pull_request"]`;
+  the `production` environment secrets `DEPLOY_HOST`, `DEPLOY_USER`,
+  `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS` and repo variables `APP_URL`,
+  `DEPLOY_ENABLED` were deleted. Both listings are now empty. Secret values
+  were never read or logged. Dependabot npm and Docker updates remain.
+- Docs: the canonical index, readiness plan, runbook, environment, backup,
+  security review, launch checklist and leak register now state that no
+  automated deploy exists and the new target is BLOCKED. R1 and leak row L14
+  are reopened; L6 is UNVERIFIED because its gitleaks proof was CI-only.
+  Historical entries in this file and the dated audit docs were not rewritten.
+- Verification: `pnpm gate` exit 0 — 246 test files / 1299 tests passed /
+  1 skipped, format, lint, typecheck, docs and retained script checks clean,
+  production build compiled in 80s. Full log:
+  `/tmp/opencode/gate-remove-cicd.log`.
+- Caveats / UNVERIFIED: no new production target was chosen or configured, so
+  release, monitoring and backup for the new environment are BLOCKED. Gitleaks,
+  CodeQL, dependency review and Trivy scans no longer run automatically; R1 and
+  leak row L14 stay OPEN until replacements exist. Public-route smoke checks
+  are no longer automated. No CI run was awaited for this PR because CI was
+  removed by it; the local gate is the recorded verification.
+- Next step: owner chooses the new production environment; add its release
+  path, secret storage, backup target and a verification gate before any live
+  charge (R1/R6/L14).

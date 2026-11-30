@@ -230,9 +230,10 @@ The complete template is `deploy/production/.env.example`.
 
 ### Deployment notes
 
-- `deploy.sh` builds `tartly-app:<sha>`, starts the data services, backs up
-  PostgreSQL, applies Prisma and ClickHouse migrations, restarts the app and
-  worker, and verifies the exact running SHA. See `docs/CI_CD.md`.
+- No automated deploy path is configured. The former `deploy.sh` and
+  `Deploy production` workflow were removed on 2026-11-30. The compose file
+  and `.env.example` below are retained as a stack reference only; the new
+  production target is BLOCKED on an owner decision.
 - Use `output: 'standalone'` (already configured) if running containers.
 - The tracker and recorder are served from `public/script.js` and
   `public/recorder.js`; allow cross-origin access to `/script.js`.
