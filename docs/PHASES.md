@@ -4746,3 +4746,42 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 - Next step: owner chooses the new production environment; add its release
   path, secret storage, backup target and a verification gate before any live
   charge (R1/R6/L14).
+
+## 2026-12-01 — `/app` load path, formatter caches, and keyboard search
+
+- Scope: the signed-in `/app` surface only. The landing page keeps its markup
+  and typography; the removed Poppins font link was restored after review.
+- First paint: `WebsiteCharts` and `WebsitePanels` mount when they approach the
+  viewport (`DeferredSection`, with an above-the-fold fallback for browsers
+  without `IntersectionObserver`); `RouteDataPrimer` starts the website and
+  overview-stats queries beside the shell instead of after the session check;
+  the analytics overlays, `WorldMap`, and `chartjs-adapter-date-fns` load only
+  on the route that opens them; the usage banner, tracker reminder, and admin
+  update check run on browser idle.
+- Rendering: currency `Intl.NumberFormat` and date `Intl.DateTimeFormat`
+  instances are cached instead of rebuilt per value; avatar SVG data URIs are
+  memoised (bounded at 500 entries).
+- UI: the `/app` top nav gains a ⌘K / Ctrl+K command palette built from
+  `@ui-sdk/react` Dialog and Command. It lists the user's websites (query is
+  disabled until the palette opens) and the main app destinations. A skip link
+  and a `main` landmark were added for keyboard users.
+- Verification: `npx tsc --noEmit` exit 0; `npx biome lint src` 0 errors
+  (4 pre-existing warnings, 2 infos); `npx biome format src app` exit 0.
+  Targeted vitest: 24 files / 56 tests in `app-shell`, `components`,
+  `portfolio`, workbench, settings and lib areas, plus
+  `TrackerReminder.test.tsx` (5 tests), all passing.
+- Caveats / UNVERIFIED: full `pnpm gate` and the production build were not run
+  in this session because the host had about 3.5 GiB free; CI (or a machine
+  with more memory) still has to confirm the build and the whole suite. The
+  command palette adds a client module to the shell chunk and no request until
+  it opens. Real-browser checks of palette contrast, focus return, and the
+  deferred-panel layout shift remain UNVERIFIED.
+- Next step: run `pnpm gate` on CI, then verify the palette and deferred panels
+  in a browser at mobile and desktop widths.
+
+## 2026-12-01 — Revenue-attribution correctness fixes (A1, A2)
+
+- Fixed A1 in `src/features/payments/server/queries/payment.ts` → `writePaymentAttributions`: idempotent replays with a degraded context (no resolved visitor/session) no longer overwrite a previously captured attribution. `attributionConfidence`, `paymentMatchId`, and `unattributedReason` are omitted from the upsert `update` payload so existing values are preserved; other fields (revenue, calculatedAt) still refresh.
+- Fixed A2 in the same function: `lastTouch` now prefers the last session event that actually carried acquisition data (non-empty `utmSource`/`referrerDomain`), so multi-page conversions retain their campaign instead of being reported as "Unattributed". When none exists, `lastTouch` stays null and the prior touch is retained on update.
+- Proof: `pnpm gate:format` (pass), `pnpm gate:lint` (pass, 4 pre-existing warnings), `pnpm gate:typecheck` (pass), `pnpm gate:docs` (pass), `pnpm gate:scripts` (pass), `pnpm exec vitest run` → 251 files / 1313 tests passed (1 skipped environmental), `pnpm gate:build` → compiled successfully in 94s + postbuild.
+- UNVERIFIED: live degraded-replay reproduction against a real provider retry still pending (no provider creds in this environment); unit-level coverage via the mocked prisma suite.

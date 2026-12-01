@@ -882,6 +882,8 @@ async function writePaymentAttributions(
     visitor,
   } = context;
 
+  const isDegradedContext = !visitor && !matchMethod;
+
   const paymentMatch =
     matchMethod &&
     (await tx.paymentMatch.upsert({
@@ -914,6 +916,13 @@ async function writePaymentAttributions(
       },
     }));
 
+  // Prefer the last event in the session that actually carried acquisition
+  // data (a non-empty UTM source or referrer domain). The final event in a
+  // multi-page session almost never carries campaign parameters, so falling
+  // back to "the last pageview" nulls out the last-touch source/medium and
+  // reports the conversion as "Unattributed". When no such event exists we
+  // leave lastTouch null so the previous touch is retained on update instead
+  // of being overwritten with nulls.
   const lastTouch = sessionId
     ? await tx.websiteEvent.findFirst({
         where: {
@@ -933,6 +942,7 @@ async function writePaymentAttributions(
             // last-touch snapshot silently loses the converting page.
             lte: new Date(input.occurredAt.getTime() + LAST_TOUCH_CLOCK_SKEW_MS),
           },
+          OR: [{ utmSource: { gt: '' } }, { referrerDomain: { gt: '' } }],
         },
         orderBy: {
           createdAt: 'desc',
@@ -943,7 +953,7 @@ async function writePaymentAttributions(
   const attributionData = {
     visitorId: visitor?.id,
     sessionId,
-    paymentMatchId: paymentMatch ? paymentMatch.id : null,
+    paymentMatchId: paymentMatch?.id,
     attributionConfidence: matchConfidence,
     firstTouchSource: visitor?.firstSource,
     firstTouchMedium: visitor?.firstMedium,
@@ -968,6 +978,20 @@ async function writePaymentAttributions(
     unattributedReason: matchMethod ? null : 'missing_visitor_or_session',
     calculatedAt: new Date(),
   };
+
+  // On an idempotent replay with a degraded context (no resolved visitor/session),
+  // do not overwrite a previously captured attribution with degraded values.
+  // Keep the existing confidence, payment-match link, and unattributed reason by
+  // omitting them from the update payload.
+  const updateData = isDegradedContext
+    ? {
+        ...attributionData,
+        attributionConfidence: undefined,
+        paymentMatchId: undefined,
+        unattributedReason: undefined,
+      }
+    : attributionData;
+
   const attributions = await Promise.all(
     ['first_touch', 'last_touch'].map(attributionModel =>
       tx.paymentAttribution.upsert({
@@ -977,7 +1001,7 @@ async function writePaymentAttributions(
             attributionModel,
           },
         },
-        update: attributionData,
+        update: updateData,
         create: {
           ...attributionData,
           attributionModel,
