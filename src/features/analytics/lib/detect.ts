@@ -3,7 +3,6 @@ import { browserName, detectOS } from 'detect-browser';
 import ipaddr from 'ipaddr.js';
 import isLocalhost from 'is-localhost-ip';
 import maxmind from 'maxmind';
-import { UAParser } from 'ua-parser-js';
 import { getIpAddress, stripPort } from '@/lib/ip';
 import { safeDecodeURIComponent } from '@/lib/url';
 
@@ -38,11 +37,28 @@ const PROVIDER_HEADERS = [
 ];
 
 export function getDevice(userAgent: string, screen: string = '') {
-  const { device } = UAParser(userAgent);
+  // Permissive, dependency-free device classification. We deliberately avoid
+  // ua-parser-js (AGPL-3.0-or-later) here; only a coarse type is needed for
+  // analytics breakdowns, so a small regex heuristic is sufficient and keeps
+  // the bundle free of copyleft code.
+  const ua = (userAgent || '').toLowerCase();
+
+  let type = 'desktop';
+  if (/tablet|ipad|playbook|silk(?!.*mobile)/i.test(ua)) {
+    type = 'tablet';
+  } else if (
+    /mobile|iphone|ipod|android.*mobile|windows phone|blackberry|opera mini|iemobile/i.test(ua)
+  ) {
+    type = 'mobile';
+  } else if (/smarttv|smart-tv|googletv|appletv|hbbtv|pov_tv|netcast/i.test(ua)) {
+    type = 'smarttv';
+  } else if (/wearable|watch/i.test(ua)) {
+    type = 'wearable';
+  } else if (/console|xbox|playstation|nintendo/i.test(ua)) {
+    type = 'console';
+  }
 
   const [width] = screen.split('x');
-
-  const type = device?.type || 'desktop';
 
   if (type === 'desktop' && screen && +width <= 1920) {
     return 'laptop';

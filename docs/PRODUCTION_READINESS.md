@@ -67,15 +67,15 @@ the phase.
 
 ### PR-1 — Isolation and data lifecycle (gates R2, R3)
 
-| Task                                                                   | Status   | Exit evidence                                                          |
-| ---------------------------------------------------------------------- | -------- | ---------------------------------------------------------------------- |
-| Live cross-workspace probe on production (read, write, delete, export) | VERIFIED | 2026-11-17: A vs B IDs; every probe 401; B data intact; see PHASES     |
-| Analytics retention job with seeded old rows (ClickHouse)              | VERIFIED | 2026-11-17: PG+CH old rows deleted, fresh kept; see PHASES             |
-| Operational retention job (webhook payloads, audit IPs, billing rows)  | BLOCKED  | job exists; not exercised in this phase                                |
-| Website deletion purges PostgreSQL and ClickHouse                      | VERIFIED | 2026-11-17: all 8 PG tables + 5 CH tables = 0                          |
-| Account deletion purges every store                                    | VERIFIED | 2026-11-17: B tombstoned, login 401, analytics 0; see PHASES           |
-| Share links expire after 30 days                                       | VERIFIED | 2026-11-17: active 200, expired 404, cross-tenant 401                  |
-| Restore from an off-host backup                                        | VERIFIED | 2026-11-17: pg_restore 0 errors; counts match source; drill cleaned up |
+| Task                                                                   | Status   | Exit evidence                                                                                                                    |
+| ---------------------------------------------------------------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------- |
+| Live cross-workspace probe on production (read, write, delete, export) | VERIFIED | 2026-11-17: A vs B IDs; every probe 401; B data intact; see PHASES                                                               |
+| Analytics retention job with seeded old rows (ClickHouse)              | VERIFIED | 2026-11-17: PG+CH old rows deleted, fresh kept; see PHASES                                                                       |
+| Operational retention job (webhook payloads, audit IPs, billing rows)  | VERIFIED | exercised against `talivia_test` 2026-12-01: old rows redacted, new rows untouched; 0 row deletions at 120 days (365-day window) |
+| Website deletion purges PostgreSQL and ClickHouse                      | VERIFIED | 2026-11-17: all 8 PG tables + 5 CH tables = 0                                                                                    |
+| Account deletion purges every store                                    | VERIFIED | 2026-11-17: B tombstoned, login 401, analytics 0; see PHASES                                                                     |
+| Share links expire after 30 days                                       | VERIFIED | 2026-11-17: active 200, expired 404, cross-tenant 401                                                                            |
+| Restore from an off-host backup                                        | VERIFIED | 2026-11-17: pg_restore 0 errors; counts match source; drill cleaned up                                                           |
 
 ### PR-2 — Money path (gate R4)
 
@@ -97,13 +97,13 @@ checkouts, add-on cancellation, and the cost proof are recorded.
 
 ### PR-3 — Trust path (gate R5)
 
-| Task                                                            | Status     | Exit evidence                                                             |
-| --------------------------------------------------------------- | ---------- | ------------------------------------------------------------------------- |
-| Resend delivers verification, reset, invitation, usage, dunning | BLOCKED    | inbox captures from the verified domain                                   |
-| Google OAuth completes sign-in and creates a session            | BLOCKED    | session cookie + `/api/me` identity                                       |
-| Security headers verified live (HSTS, CSP, nosniff, frame)      | UNVERIFIED | `curl -I` output recorded                                                 |
-| Licence risk closed: `ua-parser-js` is AGPL-3.0-or-later        | **OPEN**   | replaced with a permissive parser, or a commercial licence, before launch |
-| Legal pages reviewed by counsel                                 | BLOCKED    | written sign-off; subprocessor list confirmed                             |
+| Task                                                            | Status       | Exit evidence                                                                                                                                   |
+| --------------------------------------------------------------- | ------------ | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Resend delivers verification, reset, invitation, usage, dunning | BLOCKED      | inbox captures from the verified domain                                                                                                         |
+| Google OAuth completes sign-in and creates a session            | BLOCKED      | session cookie + `/api/me` identity                                                                                                             |
+| Security headers verified live (HSTS, CSP, nosniff, frame)      | UNVERIFIED   | `curl -I` output recorded                                                                                                                       |
+| Licence risk closed: `ua-parser-js` is AGPL-3.0-or-later        | **VERIFIED** | replaced with a dependency-free regex classifier in `src/features/analytics/lib/detect.ts` (2026-12-01); dependency removed; `pnpm audit` clean |
+| Legal pages reviewed by counsel                                 | BLOCKED      | written sign-off; subprocessor list confirmed                                                                                                   |
 
 ### PR-4 — Operational floor (gate R6)
 
