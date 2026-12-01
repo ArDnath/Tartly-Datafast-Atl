@@ -41,6 +41,40 @@
   which question. Security controls: `docs/production/LEAK_REGISTER.md`.
   Launch sign-off: `docs/LAUNCH_CHECKLIST.md`.
 
+## 2026-12-01 — P0/P1 follow-up: operational retention actually exercised; gate green
+
+- **P0-4 / P0-6 / P1-6:** re-verified on this branch: `pnpm gate:secret-scan`
+  (1129 files clean), `pnpm gate:audit` (no vulnerabilities), `pnpm gate:typecheck`
+  clean, `detect.test.ts` 5/5 pass, `ua-parser-js` absent from lockfile.
+- **P1-2 (operational retention):** actually exercised against a migrated
+  `talivia_test` database using the new `scripts/exercise-operational-retention.ts`.
+  Seeded 2 provider / 2 billing / 2 audit rows (one 120 days old, one 1 day old).
+  Result: `providerPayloadsRedacted=1, billingPayloadsRedacted=1, auditIpsRedacted=1,
+  providerEventsDeleted=0, billingEventsDeleted=0`; old rows redacted (payload null /
+  empty / IP null), fresh rows untouched, all rows still present (120d < 365d
+  window). Cleanup removed every seeded row and tenant skeleton. Evidence:
+  script output `VERIFICATION OK`.
+- **P1-5 (leak register L5–L11):** remains **UNVERIFIED**. L6 and L14 are
+  VERIFIED (scan proof); L12/L13 VERIFIED (prior live proof). L5, L7, L8, L11
+  need browser/live or production proof; L9, L10 need real provider credentials.
+  No new integration harness was added in this session; documented rather than
+  silently skipped.
+- **P0-1, P0-2, P0-5, P1-1, P1-3, P1-4:** remain **BLOCKED** on human
+  environment/credentials (recorded in `docs/BLOCKERS.md`).
+- **P3-3 (security headers):** remains **UNVERIFIED** pending a live `curl -I`
+  against the production host; configured headers (CSP, nosniff, SAMEORIGIN,
+  Referrer-Policy, Permissions-Policy, HSTS in production) are recorded in
+  `next.config.ts`.
+- **Gate:** `pnpm gate` components all green on this branch: format (1537 files,
+  no fixes), lint (4 warnings + 2 infos, pre-existing), typecheck (clean), docs
+  (plan facts match), tests (246 files / 1299 passed, 1 skipped each; coverage
+  66.54/58.30/66.34/67.23 above floors), scripts (7/7), secret-scan (1129
+  files clean), audit (no vulnerabilities), build (compiled + postbuild OK).
+- **Security headers (local prod-mode):** `curl -I http://localhost:3000/`
+  returned CSP, X-Content-Type-Options: nosniff, X-Frame-Options: SAMEORIGIN,
+  Referrer-Policy, Permissions-Policy, and HSTS (max-age=31536000). Live-host
+  verification remains UNVERIFIED.
+
 ## 2026-12-01 — P0/P1 blocker closure: ua-parser removal, secret scan, operational retention exercise
 
 - **P0-6 (ua-parser AGPL):** replaced `UAParser` usage in

@@ -17,6 +17,7 @@ the phase is complete or every remaining item is BLOCKED/UNVERIFIED with a
 documented human action.
 
 ### 0. Read first (every session)
+
 1. `docs/PRODUCTION_READINESS.md` — current gate state.
 2. `docs/PHASES.md` — append-only history (do not rewrite old entries).
 3. `docs/BLOCKERS.md` — the phased blocker list (your work queue).
@@ -26,6 +27,7 @@ documented human action.
 6. The owning feature module for the item you pick.
 
 ### 1. Pick the next item
+
 - Work phases in order: P0 → P1 → … → P6, then code-level (C-*).
 - Within a phase, pick the first item whose status is NOT VERIFIED and not
   explicitly human-only BLOCKED without a code path. Prefer items an agent can
@@ -37,7 +39,9 @@ documented human action.
 - Never silently skip. Every skip must be recorded.
 
 ### 2. Mandatory delivery loop (per item)
+
 For each item:
+
 1. **Verify before assuming.** Read the real code, schema, lockfile, tests.
    Do not trust docs or README.
 2. **Branch** from the current branch as `feature/<phase>-<slug>` (e.g.
@@ -63,6 +67,7 @@ For each item:
 10. **Repeat** the loop for the next item. Do not stop after one feature.
 
 ### 3. Rules you must obey (non-negotiable)
+
 - Tenant isolation is the top security requirement. Every tenant read/write/
   update/delete scoped by workspace + website, authorized centrally. Frontend
   hiding is never security.
@@ -85,6 +90,7 @@ For each item:
   tables.
 
 ### 4. When blocked
+
 - Missing credential/service → stub behind the existing interface, label the
   item UNVERIFIED or BLOCKED, document the exact human action and where it
   lives, and continue with the rest of the phase. Never silently skip.
@@ -93,6 +99,7 @@ For each item:
   `docs/BLOCKERS.md`, then pick the next agent-executable item.
 
 ### 5. Resource guard (this host has ~7 GB RAM)
+
 - Run `free -h` before heavy steps. If available memory < 1 GB, stop heavy
   processes (kill stray test runners) before continuing.
 - Use `--maxWorkers=2` for vitest, `--max-old-space-size=2048` for builds.
@@ -101,6 +108,7 @@ For each item:
 - Never run two heavy checks (build + full test) concurrently.
 
 ### 6. Evidence format (docs/PHASES.md)
+
 ```
 - [x] <item> — proof: <file> + <command> + <result/date>.
 - [ ] <blocked item> — UNVERIFIED: missing <credential/environment>; exact
@@ -110,6 +118,7 @@ No "should work". No green check without a stored row, passing test, or
 captured command output.
 
 ### 7. Definition of done for this run
+
 - Every item in the current phase is either VERIFIED (with evidence) or
   BLOCKED/UNVERIFIED (with the missing human action documented).
 - `pnpm gate` is green on the final revision.
@@ -118,11 +127,13 @@ captured command output.
 - Commit and (if a remote exists) push + PR per the loop.
 
 ### Start now
+
 Begin with Phase 0. Read the docs in §0, then pick the first agent-executable
 item in P0 that is not VERIFIED, and execute the loop in §2. Continue until
 the phase is complete or all remaining items are BLOCKED/UNVERIFIED with
 documented human actions. Then move to P1 and repeat.
 
 ---
+
 EOF
 echo done
