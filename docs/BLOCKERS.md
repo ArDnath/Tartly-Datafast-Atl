@@ -77,13 +77,13 @@ cost proof. See `docs/PLATFORM_BILLING.md`, `docs/PRICING_ECONOMICS.md`.
 
 **Prerequisite (human):** `RESEND_API_KEY` + verified domain; Google OAuth client; counsel.
 
-| #    | Item                                                                                    | Status     | Owner     | Agent task                                         | Acceptance evidence                 |
-| ---- | --------------------------------------------------------------------------------------- | ---------- | --------- | -------------------------------------------------- | ----------------------------------- |
-| P3-1 | Resend delivers verification/reset/invitation/usage/dunning emails from verified domain | BLOCKED    | human+eng | Send each template, capture inbox                  | Inbox captures                      |
-| P3-2 | Google OAuth completes sign-in and creates a session                                    | BLOCKED    | human+eng | Run OAuth round trip                               | Session cookie + `/api/me` identity |
+| #    | Item                                                                                    | Status     | Owner     | Agent task                                         | Acceptance evidence                                                                                               |
+| ---- | --------------------------------------------------------------------------------------- | ---------- | --------- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| P3-1 | Resend delivers verification/reset/invitation/usage/dunning emails from verified domain | BLOCKED    | human+eng | Send each template, capture inbox                  | Inbox captures                                                                                                    |
+| P3-2 | Google OAuth completes sign-in and creates a session                                    | BLOCKED    | human+eng | Run OAuth round trip                               | Session cookie + `/api/me` identity                                                                               |
 | P3-3 | Security headers verified live (HSTS, CSP, nosniff, frame)                              | UNVERIFIED | eng       | `curl -I` against prod, record output              | Local prod-mode `curl -I http://localhost:3000/` captured CSP, nosniff, SAMEORIGIN, HSTS; live host still pending |
-| P3-4 | Replace AGPL `ua-parser-js` (see P0-6)                                                  | VERIFIED   | eng       | Same as P0-6                                       | Licence audit clean                 |
-| P3-5 | Legal pages reviewed by counsel                                                         | BLOCKED    | human     | Obtain written sign-off; confirm subprocessor list | Sign-off document                   |
+| P3-4 | Replace AGPL `ua-parser-js` (see P0-6)                                                  | VERIFIED   | eng       | Same as P0-6                                       | Licence audit clean                                                                                               |
+| P3-5 | Legal pages reviewed by counsel                                                         | BLOCKED    | human     | Obtain written sign-off; confirm subprocessor list | Sign-off document                                                                                                 |
 
 ---
 
