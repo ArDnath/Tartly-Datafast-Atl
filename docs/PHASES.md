@@ -41,6 +41,33 @@
   which question. Security controls: `docs/production/LEAK_REGISTER.md`.
   Launch sign-off: `docs/LAUNCH_CHECKLIST.md`.
 
+## 2026-12-01 — P0/P1 blocker closure: ua-parser removal, secret scan, operational retention exercise
+
+- **P0-6 (ua-parser AGPL):** replaced `UAParser` usage in
+  `src/features/analytics/lib/detect.ts` with a dependency-free regex classifier.
+  Removed `ua-parser-js` from `dependencies` and the version override from
+  `pnpm.overrides`. Updated `THIRD_PARTY_NOTICES.md` (open issue → resolved).
+  `pnpm audit --prod --audit-level critical`: no vulnerabilities;
+  `pnpm typecheck` clean; detect tests 5/5 pass.
+- **P0-4 (dependency scan replacement):** added `scripts/secret-scan.mjs` (high-
+  confidence secret patterns over git-tracked `src/` and `scripts/`), plus
+  `gate:secret-scan` and `gate:audit` scripts wired into `pnpm gate`.
+  `pnpm gate:secret-scan`: 1128 files clean; `pnpm gate:audit`: no vulnerabilities.
+- **P1-6 (L14 dependency compromise):** leak-register row L14 moved to VERIFIED
+  on the new scan proof.
+- **P1-2 (operational retention):** exercised
+  `runOperationalDataRetentionJob` against a migrated `talivia_test` database
+  seeded with old (120-day) and fresh (1-day) provider/billing/audit rows.
+  Result: provider payload nulled (1), billing payload emptied (1), audit IP
+  nulled (1); fresh rows untouched; 0 row deletions (120 days < 365-day window).
+  Cleanup removed all seeded rows.
+- **P1-5 (leak register):** L6 moved to VERIFIED (secret scan + audit clean).
+  L5, L7–L11 remain UNVERIFIED (no live/integration proof in this session).
+- **P0/P1 remaining:** P0-1, P0-2, P0-5 and P1-1, P1-3, P1-4 are BLOCKED on
+  human environment/credentials and are recorded as such in `docs/BLOCKERS.md`.
+- **Docs:** `docs/BLOCKERS.md`, `docs/PRODUCTION_READINESS.md`,
+  `docs/production/LEAK_REGISTER.md` updated with dated evidence.
+
 ## Historical log
 
 Append-only. Newest first. Every entry states what was proven, what remains

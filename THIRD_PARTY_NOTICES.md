@@ -55,12 +55,13 @@ Run `pnpm licenses list` to regenerate. The inventory on 2026-11-04 contained
 692 MIT, 57 Apache-2.0, 43 ISC, 38 CC0-1.0, 22 BSD-3-Clause, and a small tail of
 mixed licenses.
 
-### Open issue: `ua-parser-js` is AGPL-3.0-or-later
+### Resolved: `ua-parser-js` (AGPL-3.0-or-later) removed
 
-`ua-parser-js@2.0.9` is used in `src/lib/detect.ts` (`getDevice`). Its AGPL
-network-use clause may require releasing the corresponding source of the hosted
-service, or purchasing a commercial license. **Resolve before launch:**
-replace it with a permissive device parser or buy a license.
+`ua-parser-js` was used only in `src/features/analytics/lib/detect.ts`
+(`getDevice`) for a coarse device type. It has been replaced with a small,
+dependency-free regex classifier (see `getDevice`), so no AGPL code ships in
+the hosted service. The dependency and its version override were removed from
+`package.json` on 2026-12-01; `pnpm audit --prod` reports no vulnerabilities.
 
 ### Attribution-required assets
 
