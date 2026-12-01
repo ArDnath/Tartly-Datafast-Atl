@@ -1,0 +1,150 @@
+# ---------------------------------------------------------------------------
+# Cloudflare credentials for RevenueLens
+#
+# Copy to `.dev.vars` (gitignored) for LOCAL development. In production the same
+# values go in with `npx wrangler secret put <NAME>`.
+#
+#   cp .dev.vars.example .dev.vars
+#
+# `.env` is still used by the Node/Next.js side of the app during the migration
+# (phase CF-0..CF-2). Nothing here duplicates `.env`: `.env` holds what the
+# Next.js process needs, `.dev.vars` holds what the Cloudflare Worker needs.
+#
+# NEVER commit `.dev.vars`. Never put these in client-side code or an API
+# response. See AGENTS.md rule 8.
+# ----------------------------------------------------------------===========
+
+
+# ===========================================================================
+# 1. REQUIRED BEFORE ANYTHING RUNS
+# ===========================================================================
+
+# --- Cloudflare account authentication -------------------------------------
+# Either of these authorises wrangler. You need exactly one.
+#
+#   Option A (interactive, easiest):
+#       npx wrangler login
+#
+#   Option B (CI / non-interactive): create at
+#   https://dash.cloudflare.com/profile/api-tokens with these permissions:
+#       Account | D1             | Edit
+#       Account | Workers Scripts | Edit
+#       Account | Workers KV     | Edit
+#       Account | R2             | Edit
+#       Account | Queues         | Edit
+#       Account | Email          | Edit        (only if you send email)
+#       Zone    | Workers Routes | Edit        (only for a custom domain)
+#   Then export it in your shell — it is read by wrangler, NOT by the Worker:
+#       export CLOUDFLARE_API_TOKEN=...
+#       export CLOUDFLARE_ACCOUNT_ID=...        # shown in the dashboard sidebar
+CLOUDFLARE_API_TOKEN=
+CLOUDFLARE_ACCOUNT_ID=
+
+# --- D1 database id --------------------------------------------------------
+# Created by:  npx wrangler d1 create revenuelens
+# Paste the printed id over the placeholder in wrangler.jsonc (not here).
+# This is not a secret, but it is environment-specific.
+# D1_DATABASE_ID=
+
+
+# ===========================================================================
+# 2. WORKER SECRETS  (wrangler secret put <NAME> / .dev.vars for local)
+# ===========================================================================
+
+# Signs session cookies and encrypts stored provider credentials.
+# MUST be at least 32 bytes and MUST be the SAME value as APP_SECRET in .env,
+# otherwise sessions minted by the Node app will not verify on the Worker
+# (and vice versa) once both run during CF-2.
+#   generate:  openssl rand -hex 32
+APP_SECRET=
+
+# --- Machine credentials (the CF-0 read slice) ------------------------------
+# There is no global read token: reads are authorised by a per-website API key
+# stored HASHED in D1 (table api_key, migration 0002). The raw token is shown
+# once when you create it, exactly like the app's existing API keys.
+#
+# Create one for local testing:
+#   TOKEN="tlv_$(openssl rand -base64 18 | tr '+/' '-_' | tr -d '=')"
+#   HASH=$(node -e 'const c=require("crypto");console.log(c.createHash("sha512").update(process.argv[1]+c.createHash("sha512").update(process.argv[2]).digest("hex")).digest("hex"))' "$TOKEN" "$APP_SECRET")
+#   pnpm exec wrangler d1 execute revenuelens --local --command \
+#     "INSERT INTO api_key (api_key_id, website_id, key_hash, name) VALUES (lower(hex(randomblob(4))||hex(randomblob(4))||hex(randomblob(4))||hex(randomblob(4))||hex(randomblob(4))||hex(randomblob(4))||hex(randomblob(4))||hex(randomblob(4))||'-4000-8000-8000-000000000000','<WEBSITE_ID>','$HASH','local')"
+#
+# The hash MUST be sha512(token + sha512(APP_SECRET)) to match
+# src/features/websites/lib/api-key.ts — keys minted by the Node app must
+# verify on the Worker and vice versa.
+
+# --- Public origin of the deployment ---------------------------------------
+# Used for absolute links (verification, invites, password reset).
+APP_URL=https://revenuelens.<your-subdomain>.workers.dev
+
+
+# ===========================================================================
+# 3. EMAIL  — replaced: Resend  ->  Cloudflare Email Service
+# ===========================================================================
+# src/lib/email.ts currently selects ResendTransport when RESEND_API_KEY is set,
+# otherwise it writes to .dev-emails/outbox.log with node:fs (which does not
+# exist on Workers).
+#
+# Cloudflare now sends transactional email natively (Email Sending, generally
+# available; free on Workers Free since 2026-11-24 but ONLY to verified
+# destination addresses — sending to real customers requires Workers Paid).
+#   source: https://developers.cloudflare.com/email-service/platform/pricing/
+#           (read 2026-12-02)
+#
+# Workers Paid : 3,000 emails/month included, then $0.35 per 1,000.
+# Workers Free : sends only to addresses YOU have verified in your account.
+#
+# The transport swap is phase CF-4. Until then RESEND_API_KEY keeps working on
+# the Node side, so it stays in `.env`, NOT here.
+#
+# RESEND_API_KEY=            # -> stays in .env until CF-4
+EMAIL_FROM=Tartly <onboarding@yourdomain.com>
+# Verified sending domain lives in Cloudflare -> Email -> Sending (DNS records
+# Cloudflare gives you must be added to your zone).
+CF_EMAIL_SENDER_ADDRESS=
+
+
+# ===========================================================================
+# 4. PLATFORM BILLING (context A — we charge our customers)  -> UNCHANGED
+# ===========================================================================
+# Dodo Payments is an external SaaS. Cloudflare has no equivalent, so these
+# stay exactly as they are in `.env`. They are NOT duplicated here.
+#   DODO_PAYMENTS_API_KEY
+#   DODO_PAYMENTS_WEBHOOK_SECRET
+#   DODO_PAYMENTS_ENVIRONMENT
+#   DODO_SOLO_PRODUCT_ID / DODO_STUDIO_PRODUCT_ID / DODO_AGENCY_PRODUCT_ID
+#   DODO_PRODUCT_IDS_JSON
+# Webhook URLs simply change host to the Cloudflare deployment origin.
+
+
+# ===========================================================================
+# 5. ANALYTICS INTEGRATIONS (context B — customers connect these)  -> UNCHANGED
+# ===========================================================================
+# Also external SaaS, also unchanged and also kept in `.env`:
+#   STRIPE_WEBHOOK_SECRET
+#   LEMONSQUEEZY_WEBHOOK_SECRET
+#   POLAR_WEBHOOK_SECRET
+#   per-website provider secrets already live encrypted in the database and are
+#   not environment variables at all.
+
+
+# ===========================================================================
+# 6. GOOGLE OAUTH  -> UNCHANGED
+# ===========================================================================
+# Google is an external identity provider; there is no Cloudflare substitute.
+# Keep in `.env`. Only the redirect URI changes:
+#   https://YOUR-DOMAIN/api/auth/google/callback
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+
+
+# ===========================================================================
+# 7. LOCAL-ONLY TUNING (safe defaults; do not set in production)
+# ===========================================================================
+# Enforce tracker origin binding. Default true in cf/worker.ts — keep it true.
+# ENFORCE_TRACKER_ORIGIN=true
+
+# Header Cloudflare guarantees for the client IP. On Workers, CF-Connecting-IP
+# is set by Cloudflare itself and cannot be spoofed by the client, so this is
+# the value the rate limiter should trust.
+CLIENT_IP_HEADER=CF-Connecting-IP

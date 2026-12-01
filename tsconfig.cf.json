@@ -1,0 +1,30 @@
+{
+  // Typecheck config for the Cloudflare Worker code (cf/**).
+  //
+  // The Worker runs in workerd, NOT in a browser: it gets @cloudflare/workers-types
+  // globals (Request/Response/D1Database/ExportedHandler) and deliberately NO
+  // DOM lib. The main tsconfig.json excludes cf/ for the mirror-image reason —
+  // loading workers-types into the Next.js app merges Response/Request with
+  // lib.dom and breaks ~30 call sites (Response.json() becomes Promise<unknown>,
+  // Request gains a Cf type parameter). Verified 2026-12-02: both scopes
+  // typecheck clean when separated, both fail when merged.
+  //
+  // Run: pnpm cf:typecheck   (wired into pnpm gate:typecheck)
+  "compilerOptions": {
+    "target": "es2022",
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "lib": ["ES2022"],
+    "strict": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "isolatedModules": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "resolveJsonModule": true,
+    "forceConsistentCasingInFileNames": true,
+    "types": ["@cloudflare/workers-types"]
+  },
+  "include": ["cf/**/*.ts"]
+}
