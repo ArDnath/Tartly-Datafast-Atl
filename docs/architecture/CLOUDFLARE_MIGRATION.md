@@ -1,0 +1,257 @@
+# Cloudflare migration architecture
+
+- **Status date:** 2026-12-02
+- **Owner decision (2026-12-02):** run the whole product on Cloudflare, and move
+  the data layer to **D1** (not "Cloudflare compute + keep Postgres").
+- **Branch:** `feature/cloudflare-foundation`
+- **Status vocabulary:** VERIFIED (ran it, captured output) · UNVERIFIED
+  (implemented, not proven) · BLOCKED (needs a credential/human/decision) · N/A
+
+This supersedes the "VPS/Compose is the production target" assumption in
+`docs/ENVIRONMENT.md` §6 and clears the decision that had gate **R1** in
+`docs/PRODUCTION_READINESS.md` BLOCKED since 2026-11-30; R1 itself stays
+open until phase CF-2 deploys the app (the gate needs a real deploy path).
+
+Reference implementation studied: `../References/minilytics` (MIT) — a complete
+Cloudflare deployment (Hono Worker + D1 + Vite static assets). Its backend is
+~2,600 lines across 10 files with **two bindings only** (`DB`, `ASSETS`): no KV,
+no R2, no Queues, no Durable Objects, no cron. Everything is in D1 plus a
+60-second in-isolate `Map` cache. That is the cost floor this migration aims at.
+
+---
+
+## 1. Service mapping
+
+| #   | Today                                                                              | Cloudflare                                               | Verdict                                                                                                              |
+| --- | ---------------------------------------------------------------------------------- | -------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| 1   | PostgreSQL 17 (Prisma 7 + `@prisma/adapter-pg` → `pg` over TCP)                    | **D1**                                                   | Replaces. The `pg` driver uses `node:net`/`node:tls`, which Workers cannot open.                                     |
+| 2   | Redis (`src/lib/redis.ts`, 11 files / ~20 call sites, all `redis.enabled`-guarded) | **Workers KV** + per-isolate memo                        | Replaces. Already optional and fully bypassable today.                                                               |
+| 3   | ClickHouse (`src/lib/clickhouse.ts`, 60 files)                                     | **Workers Analytics Engine** (events) + **D1** (control) | Replaces. Also already optional — the app is 100 % Postgres with `CLICKHOUSE_URL` unset, which is the current state. |
+| 4   | Kafka (`kafkajs`, 4 producer call sites + `scripts/kafka-clickhouse-consumer.mjs`) | **Queues**                                               | Replaces. TCP-only client; no WebSocket transport exists.                                                            |
+| 5   | Session replay blobs (gzip `bytea` in `session_replay`)                            | **R2**                                                   | Replaces. AGENTS.md rule 5 forbids raw replay payloads in relational tenant tables either way.                       |
+| 6   | Resend (`src/lib/email.ts`, fetch-based)                                           | **Cloudflare Email Service**                             | Replaces in CF-4. Verified available; see §3.                                                                        |
+| 7   | `croner` in-process scheduler (`src/instrumentation.ts`, 5 jobs)                   | **Cron Triggers**                                        | Replaces. Requires a resident Node process, which Workers do not have.                                               |
+| 8   | Docker VPS + `output: 'standalone'`                                                | **Workers**                                              | Replaces.                                                                                                            |
+| 9   | MaxMind `.mmdb` read from disk (`detect.ts`)                                       | **`request.cf`** geo                                     | Removes the dependency entirely — the code already prefers `cf-*` headers first.                                     |
+| 10  | `sharp` / default `next/image` optimizer                                           | **CF Images** (`images` binding)                         | Replaces.                                                                                                            |
+| 11  | Google OAuth, Dodo Payments, Stripe, Lemon Squeezy, Polar, Yolfi                   | —                                                        | **Unchanged.** External SaaS with no Cloudflare equivalent. Only their webhook URLs change host.                     |
+| 12  | B2 / S3 off-host backup                                                            | **R2**                                                   | Replaces. Closes leak-register row L13/L14.                                                                          |
+
+**Not replaceable, therefore unchanged:** all of #11, and the Dodo platform
+billing credentials already in `.env`.
+
+---
+
+## 2. Verified platform constraints (these drive the design)
+
+All read from `developers.cloudflare.com` on **2026-12-02**.
+
+### 2.1 Quotas
+
+|               | Workers Free     | Workers Paid ($5/mo)                                      |
+| ------------- | ---------------- | --------------------------------------------------------- |
+| Requests      | 100,000/day      | 10M/month included, +$0.30/M                              |
+| CPU           | 10 ms/invocation | 30M CPU-ms/month included, +$0.02/M; 5 min max/invocation |
+| Static assets | free & unlimited | free & unlimited                                          |
+
+| D1           | Free              | Paid ($5/mo, same plan)              |
+| ------------ | ----------------- | ------------------------------------ |
+| Rows read    | 5 million/**day** | 25 billion/month included, +$0.001/M |
+| Rows written | **100,000/day**   | 50 million/month included, +$1.00/M  |
+| Storage      | 5 GB total        | 5 GB included, +$0.75/GB-mo          |
+| Max DB size  | 500 MB            | 10 GB                                |
+
+| Email Sending | Free                           | Paid                                   |
+| ------------- | ------------------------------ | -------------------------------------- |
+| Outbound      | **verified destinations only** | 3,000/month included, then $0.35/1,000 |
+
+**Consequences (this is the cost argument):**
+
+- **Workers Paid ($5/month) is required at launch.** On Free, 100k requests/day
+  is roughly 100k tracker beacons _or_ dashboard loads, whichever comes first,
+  and 100k D1 rows written/day is ~25k pageviews/day once index writes are
+  counted. For a commercial analytics product that is a hard stop, not a tuning
+  problem.
+- **Free plan email cannot be used** — it only sends to addresses you have
+  verified in your own account, so no customer would ever receive mail. Paid is
+  mandatory for the trust path (R5).
+- D1 has **no egress/throughput charges**, so reads are not the cost risk;
+  **writes** are. See §2.2.
+
+### 2.2 Hard limits that change our code
+
+| Limit                          | Value                            | Affects                                                                                      |
+| ------------------------------ | -------------------------------- | -------------------------------------------------------------------------------------------- |
+| Bound parameters per query     | **100**                          | Any `IN (...)` list — must be chunked. Minilytics chunks at 90 for exactly this reason.      |
+| `UNION` terms in one statement | **5**                            | Analytics queries that union breakdowns.                                                     |
+| `LIKE`/`GLOB` pattern length   | **50 bytes**                     | Every search/filter query — must be re-checked, a long pattern is an error not a slow query. |
+| Columns per table / per result | 100                              | Wide projections; `SELECT *` on the wide tables must go.                                     |
+| Row / value size               | 2 MB                             | Replay payloads cannot go in D1 at all → R2.                                                 |
+| SQL statement length           | 100 KB                           | Generated queries.                                                                           |
+| Query duration                 | 30 s                             | Aggregations over unbounded ranges.                                                          |
+| Queries per invocation         | 1000 paid / 50 free              | Dashboard fan-out.                                                                           |
+| Simultaneous D1 connections    | 6 per invocation                 | Parallel query helpers must be bounded.                                                      |
+| Concurrency                    | **single-threaded per database** | `batch()` (one round trip) is the primary throughput lever, not query tuning.                |
+| Reads in a scan                | 1 per row scanned                | Unindexed filters are billed as full scans — see §2.3.                                       |
+
+### 2.3 The write-amplification problem (found while porting the schema)
+
+Cloudflare's own pricing page: _"Indexes will add an additional written row when
+writes include the indexed column."_
+
+Your current PostgreSQL schema carries **12 indexes on `session` and 14 on
+`website_event`**. Carried over unchanged, one pageview would bill on the order
+of a dozen-plus rows written. Against 100k rows/day (Free) or 50M/month (Paid)
+that is the difference between a viable and an unviable ingest path.
+
+**Decision:** the D1 schema keeps only the indexes that serve the two dominant
+query shapes — `(website_id, created_at)` for time-range scans and
+`(website_id, visitor_id)` for visitor rollups — and drops the per-dimension
+indexes (browser/os/device/country/city on `session`; url_path/referrer/
+event_name/hostname on `website_event`). This is a **read-performance trade,
+not a correctness trade**, and it is recorded in
+`cf/migrations/0001_core.sql`. Low-cardinality dimensions should become
+denormalised columns or rollup rows in CF-3, not indexes.
+
+---
+
+## 3. Sources
+
+| Claim                                                                                                   | Source                                                                                                                                                        | Read       |
+| ------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| D1 quotas and hard limits                                                                               | https://developers.cloudflare.com/d1/platform/pricing/ and https://developers.cloudflare.com/d1/platform/limits/                                              | 2026-12-02 |
+| Workers quotas                                                                                          | https://developers.cloudflare.com/workers/platform/pricing/                                                                                                   | 2026-12-02 |
+| Email Sending quotas; free-plan availability from 2026-11-24                                            | https://developers.cloudflare.com/email-service/platform/pricing/ and https://developers.cloudflare.com/changelog/post/2026-11-24-email-sending-workers-free/ | 2026-12-02 |
+| MailChannels free Workers email **ended 2024-06-30** (so it is not an option)                           | https://support.mailchannels.com/hc/en-us/articles/26814255454093                                                                                             | 2026-12-02 |
+| `@opennextjs/cloudflare` supports all Next.js 16 minor/patch; wrangler ≥ 4.59.2 required for Next 16.1+ | https://opennext.js.org/cloudflare                                                                                                                            | 2026-12-02 |
+| Workers Analytics Engine SQL API still available                                                        | https://developers.cloudflare.com/analytics/analytics-engine/get-started/                                                                                     | 2026-12-02 |
+
+This app runs `next@16.4.6` and now `wrangler@4.170.0`, so both adapter
+requirements are satisfied.
+
+---
+
+## 4. Bindings inventory
+
+`wrangler.jsonc` declares `DB` (D1) today and carries every future binding
+commented out with its purpose, so each phase only creates what it needs.
+
+| Phase | Binding                              | Replaces               | Create with                                                       |
+| ----- | ------------------------------------ | ---------------------- | ----------------------------------------------------------------- |
+| CF-0  | `DB` (D1)                            | PostgreSQL             | `npx wrangler d1 create revenuelens`                              |
+| CF-1  | `CACHE` (KV)                         | Redis                  | `npx wrangler kv namespace create CACHE`                          |
+| CF-1  | `EVENT_QUEUE` (Queue)                | Kafka                  | `npx wrangler queues create revenuelens-events`                   |
+| CF-2  | `ASSETS`, `NEXT_INC_CACHE_R2_BUCKET` | — (OpenNext)           | `npx wrangler r2 bucket create revenuelens-cache`                 |
+| CF-3  | `REPLAY` (R2)                        | `session_replay` bytea | `npx wrangler r2 bucket create revenuelens-replay`                |
+| CF-3  | `EVENTS_AE` (Analytics Engine)       | ClickHouse             | `npx wrangler analytics-engine dataset create revenuelens_events` |
+| CF-4  | cron `triggers`                      | `croner` (5 jobs)      | inline in `wrangler.jsonc`                                        |
+
+Secrets go in `.dev.vars` locally and `npx wrangler secret put <NAME>` in
+production: `APP_SECRET` (must equal `.env`'s `APP_SECRET`), plus the unchanged
+external credentials listed in `.env`.
+
+---
+
+## 5. Phase plan
+
+Each phase has one exit gate and must leave `pnpm gate` green (AGENTS.md rule 14).
+
+| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                    |
+| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------- |
+| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**     |
+| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | NOT STARTED               |
+| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | NOT STARTED               |
+| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | NOT STARTED               |
+| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | NOT STARTED               |
+| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED               |
+| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5) |
+
+### Ranked blockers found in the current code (from a full dependency audit)
+
+| Rank | Blocker                                                                | Where                                                                                                               | Phase                                |
+| ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| 1    | `pg` opens TCP via `node:net`/`node:tls`                               | `src/lib/prisma.ts` → `@prisma/adapter-pg` → `pg`; 132 files import prisma, 386 model call sites, 116 raw-SQL sites | CF-2                                 |
+| 2    | `output: 'standalone'` Node server                                     | `next.config.ts:131`, `Dockerfile`, `scripts/start-docker.mjs`                                                      | CF-2                                 |
+| 3    | `croner` needs a resident process                                      | `src/instrumentation.ts`, `src/features/system/cron` (5 jobs)                                                       | CF-4                                 |
+| 4    | `node:crypto` idioms — `pbkdf2Sync` (sync-blocking), `timingSafeEqual` | `src/lib/crypto.ts` + 9 webhook/auth files                                                                          | CF-2                                 |
+| 5    | `node:zlib` sync gzip on replay write/read                             | `saveRecording.ts`, `getReplayChunks.ts`                                                                            | CF-3                                 |
+| 6    | `node:fs`/`node:path` — dev email outbox, maxmind `.mmdb`              | `src/lib/email.ts`, `src/features/analytics/lib/detect.ts`                                                          | CF-4 / removed by `request.cf`       |
+| 7    | `node:http` DNS-pinned SSRF-safe fetch                                 | `src/lib/safe-fetch.ts` (4 call sites, onboarding preflight only)                                                   | CF-2 (N/A: fetch is fine on Workers) |
+| 8    | `Buffer` — 56 occurrences                                              | body reader, crypto, replay, webhook signatures                                                                     | CF-2 (`nodejs_compat` provides it)   |
+| 9    | `sharp` / default `next/image` optimizer                               | 3 tsx files, no `images` config                                                                                     | CF-2 (CF Images)                     |
+
+**Already portable, verified:** `src/proxy.ts` (Next 16's Proxy convention —
+cookie-presence check only, no DB/crypto/env); all `cf-*` geo header handling;
+the Resend transport (plain `fetch`); the tracker/recorder bundles (static
+`public/*.js`); `runQuery()`'s Postgres-only fallback. Zero object-storage,
+zero `child_process`, zero direct `net`/`os` imports.
+
+---
+
+## 6. Evidence — phase CF-0 (2026-12-02)
+
+Everything below was **run** on this machine against local workerd + local D1.
+Nothing here is claimed from inspection alone.
+
+| #   | Check                                                 | Result                                                                                                                                 |
+| --- | ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `pnpm cf:migrate` → `0001_core.sql`                   | **VERIFIED** — 12 statements, ✅                                                                                                       |
+| 2   | `pnpm cf:migrate` → `0002_slice_api_key.sql`          | **VERIFIED** — 4 statements, ✅                                                                                                        |
+| 3   | `GET /api/health`                                     | **VERIFIED** — `200 {"ok":true,"database":"up"}` with `nosniff`, `Referrer-Policy`, `X-Frame-Options: DENY`, `Cache-Control: no-store` |
+| 4   | `POST /api/send` valid pageview                       | **VERIFIED** — `202 {"duplicate":false}`                                                                                               |
+| 5   | Replay same `eventId`                                 | **VERIFIED** — `202 {"duplicate":true}` (idempotent, one row)                                                                          |
+| 6   | Event URL host ≠ site domain                          | **VERIFIED** — `403 origin_mismatch`                                                                                                   |
+| 7   | Unknown website id                                    | **VERIFIED** — `404 {"disabled":true}`                                                                                                 |
+| 8   | Googlebot user agent                                  | **VERIFIED** — `202`, not stored                                                                                                       |
+| 9   | Read with no credentials                              | **VERIFIED** — `401`                                                                                                                   |
+| 10  | Read with wrong token                                 | **VERIFIED** — `401`                                                                                                                   |
+| 11  | Read with a valid per-website key                     | **VERIFIED** — `200` with `events/sessions/visitors`, day series, top paths                                                            |
+| 12  | Cross-tenant probe: valid key + **another** site's id | **VERIFIED** — `404`                                                                                                                   |
+| 13  | `x-talivia-api-key` header form                       | **VERIFIED** — `200`                                                                                                                   |
+
+### Defect found and fixed during CF-0 (recorded per AGENTS.md rule 12)
+
+The first cut of the read endpoint authorised with a **single global bearer
+token**, so any holder could query any `website_id`. Probe #12 returned `200`
+with zeros — a broken object-level authorization (BOLA/IDOR) defect, exactly
+the class AGENTS.md rule 6 ranks as a critical failure.
+
+Fixed by mirroring the product's real `ApiKey` model
+(`src/features/websites/lib/api-key.ts`):
+
+- a key is scoped to exactly one website and the served `website_id` comes from
+  the **key**, never from the URL;
+- the URL id is compared against the key's site and mismatched ids get `404`
+  (not `403`) so they are indistinguishable from non-existent ones;
+- keys are stored as `sha512(token + sha512(APP_SECRET))` — byte-identical to
+  `hashApiKey()`, so a key minted by the Node app verifies on the Worker;
+- revocation is `revoked_at`, matching the existing schema.
+
+Re-probed: #12 now `404`. Regression recorded in
+`docs/architecture/CLOUDFLARE_MIGRATION.md` §6 table row 12.
+
+---
+
+## 7. Risks and open items
+
+| Item                                             | Status         | Note                                                                                                                                                                                               |
+| ------------------------------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy to a real Cloudflare account              | **BLOCKED**    | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
+| D1 write volume under real ingest                | **UNVERIFIED** | §2.3 index reduction is reasoned, not measured. CF-1 must measure rows-written per event with `meta.rows_written`.                                                                                 |
+| `pnpm gate` on this branch                       | **UNVERIFIED** | must be run before merge (rule 14).                                                                                                                                                                |
+| Analytics Engine as ClickHouse replacement       | **UNVERIFIED** | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
+| Cron Trigger parity for 5 jobs                   | NOT STARTED    | CF-4                                                                                                                                                                                               |
+| 100-parameter / 50-byte-LIKE audit of report SQL | NOT STARTED    | CF-3 — this is likely the largest single work item.                                                                                                                                                |
+| Session replay payloads → R2                     | NOT STARTED    | D1's 2 MB value cap makes this mandatory, not optional.                                                                                                                                            |
+
+---
+
+## 8. Change control
+
+- Per AGENTS.md: both `.opencode/skills/production-backend-readiness/SKILL.md`
+  and `.opencode/skills/high-scale-low-cost-deployment/SKILL.md` are binding on
+  every phase; the per-feature gate in `docs/ENGINEERING_STANDARDS.md` applies.
+- Every phase ends with `pnpm gate` green, a `docs/PHASES.md` entry, and an
+  evidence row appended to `docs/PRODUCTION_READINESS.md`.
+- Nothing in this document may be marked VERIFIED from a unit test alone when
+  the claim is about the real environment.

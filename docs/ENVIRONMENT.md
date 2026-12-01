@@ -196,6 +196,10 @@ curl -s http://localhost:3000/api/health
 
 ## 6. Preview and production
 
+> **Superseded 2026-12-02:** the owner decided the production target is
+> Cloudflare Workers, with D1 as the data layer. The VPS/Compose path below is
+> historical; the active plan is `docs/architecture/CLOUDFLARE_MIGRATION.md`.
+
 ### Build
 
 ```bash

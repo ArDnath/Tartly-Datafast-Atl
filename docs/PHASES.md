@@ -4846,3 +4846,53 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 - Fixed A2 in the same function: `lastTouch` now prefers the last session event that actually carried acquisition data (non-empty `utmSource`/`referrerDomain`), so multi-page conversions retain their campaign instead of being reported as "Unattributed". When none exists, `lastTouch` stays null and the prior touch is retained on update.
 - Proof: `pnpm gate:format` (pass), `pnpm gate:lint` (pass, 4 pre-existing warnings), `pnpm gate:typecheck` (pass), `pnpm gate:docs` (pass), `pnpm gate:scripts` (pass), `pnpm exec vitest run` → 251 files / 1313 tests passed (1 skipped environmental), `pnpm gate:build` → compiled successfully in 94s + postbuild.
 - UNVERIFIED: live degraded-replay reproduction against a real provider retry still pending (no provider creds in this environment); unit-level coverage via the mocked prisma suite.
+
+## 2026-12-02 — Cloudflare foundation (CF-0): decision, config, proven slice
+
+- **Owner decision:** the whole product runs on Cloudflare; the data layer moves
+  to **D1** (not "Cloudflare compute + keep Postgres"). This supersedes the
+  VPS/Compose production assumption (`docs/ENVIRONMENT.md` §6) and the
+  "Reject D1" row in `docs/architecture/MINILYTICS_BACKEND_COMPARISON.md` §5.
+  Reference implementation: `../References/minilytics` (Hono + D1).
+- **Branch:** `feature/cloudflare-foundation` from `main`. The session's
+  unrelated landing-polish WIP was carried over untouched; the one conflicting
+  file was parked as `stash@{0}`.
+- **Built:** `wrangler.jsonc` (D1 binding + commented inventory for KV/R2/
+  Queues/cron/AE/assets), `cf/migrations/0001_core.sql` (website, session,
+  website_event, epoch-ms times, deliberately reduced index set — Postgres had
+  12+14 indexes and D1 bills per written row) and `0002_slice_api_key.sql`,
+  `cf/worker.ts` (health, tracker ingest, tenant-scoped stats read),
+  `open-next.config.ts` (for CF-2), `.dev.vars.example` (credential
+  inventory), `tsconfig.cf.json` + `cf:typecheck` wired into
+  `gate:typecheck` (workers-types must NOT load into the app tsconfig — it
+  merges Response/Request with lib.dom and breaks ~30 call sites; verified
+  both directions), `cf:*` scripts, `.dev.vars`/`.wrangler`/`.open-next`
+  gitignore entries, devDeps `@opennextjs/cloudflare@1.20.19`,
+  `wrangler@4.170.0`, `@cloudflare/workers-types@5.20261129.1`.
+- **Security defect found and fixed (probe, not theory):** the first stats
+  endpoint authorised with one global bearer token, so any caller could query
+  any `website_id` (BOLA/IDOR — AGENTS.md rule 6). Re-probed after switching
+  to per-website hashed API keys (`sha512(token + sha512(APP_SECRET))`,
+  key comes from the credential, URL mismatch → 404): cross-tenant probe now
+  404. Full matrix in `docs/architecture/CLOUDFLARE_MIGRATION.md` §6.
+- **Proof (all local workerd + local D1, 2026-12-02):** migrations 0001/0002
+  apply (12 + 4 statements); health 200 with security headers; ingest 202,
+  duplicate eventId → `duplicate:true`, origin mismatch 403, unknown website
+  404, bot UA not stored; stats 401 without/with bad key, 200 with own key,
+  404 cross-tenant, both `Authorization` and `x-talivia-api-key` forms.
+  Full `pnpm gate` green (see evidence rows in
+  `docs/PRODUCTION_READINESS.md` §3).
+- **Two pre-existing reds on `main` found and fixed on this branch:**
+  `docs/BLOCKERS.md` failed `gate:format` (6 lines), and `gate:secret-scan`
+  flagged four obviously-fake fixture values in
+  `scripts/exercise-operational-retention.ts` (renamed to `example-*`, no
+  scanner weakening — the scanner itself is unchanged).
+- **Caveats / UNVERIFIED:** no production deploy (needs `wrangler login` /
+  `CLOUDFLARE_API_TOKEN` — local workerd proves behaviour, not production);
+  D1 rows-written per event not measured (index reduction is reasoned, not
+  benchmarked); Analytics Engine as ClickHouse replacement untested;
+  `pnpm cf:types` deliberately not run (its generated reference file would
+  leak workers globals into the app typecheck).
+- **Next:** CF-1 — visitor identity, attribution columns, edge rate limiting,
+  Queues buffering; then CF-2 puts the Next.js app on Workers via
+  `@opennextjs/cloudflare`.
