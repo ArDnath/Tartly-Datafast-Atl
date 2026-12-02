@@ -1,24 +1,39 @@
 /**
- * Cloudflare foundation slice — phase CF-0.
+ * Cloudflare slice — phases CF-0 and CF-1.
  *
- * This is the first vertical slice of the "everything on Cloudflare" migration:
- * tracker ingest -> D1 -> aggregate read, proven end to end on local workerd.
+ * Tracker ingest -> D1 -> tenant-scoped read, now with visitor identity,
+ * first/last-touch attribution, UTM/click-id capture, edge geo (`request.cf`)
+ * and an optional queued write path.
  *
- * It is deliberately NOT the full application. The full Next.js app moves onto
- * this Worker in phase CF-2 by switching `main` in wrangler.jsonc to
- * `.open-next/worker.js`; at that point this file's routes are re-homed into
- * the OpenNext request pipeline. Until then this entry point exists so the
- * Cloudflare data layer can be built and proven without waiting for the whole
- * 264k-LOC app to be ported (strangler pattern).
+ * It is still NOT the full application. The full Next.js app moves onto this
+ * Worker in phase CF-2 by switching `main` in wrangler.jsonc to
+ * `.open-next/worker.js`; these routes are re-homed into the OpenNext request
+ * pipeline then. Until then this entry point exists so the Cloudflare data
+ * layer can be built and proven without waiting for the whole app to be ported
+ * (strangler pattern).
  *
- * Contracts matched from the existing product (do not drift from these):
- *   - request body  : { type, payload }            (src/tracker/index.js:623)
- *   - response body : { cache, disabled, duplicate } (src/tracker/index.js:633+)
- *   - health        : { ok, service, database, version } (docs/ENVIRONMENT.md §5)
+ * Contracts matched from the existing product (verified in the Node code):
+ *   - request body  : { type, payload }              src/tracker/index.js:623
+ *   - response body : { cache, disabled, duplicate }  src/tracker/index.js:633+
+ *   - id tokens     : tracker sends `e_<uuid>` / `s_<uuid>` tokens, NOT uuids.
+ *                     Stored ids are derived exactly like the Node collector:
+ *                     uuid(websiteId, 'client-event'|'visitor'|'session', token)
+ *                     (src/features/analytics/lib/{event-id,tracking-identity}.ts)
  *   - event types   : EVENT_TYPE in src/lib/constants.ts
  */
 
-import type { D1Database, ExportedHandler } from '@cloudflare/workers-types';
+import type { D1Database, ExportedHandler, MessageBatch, Queue } from '@cloudflare/workers-types';
+import { firstTouchSource, isOwnedHostname, parseAttribution } from './lib/attribution';
+import { clientLocation, getBrowser, getDevice, getOs, type RequestCf } from './lib/geo';
+import {
+  clientEventId,
+  deriveSessionToken,
+  deriveVisitorToken,
+  trackingSessionId,
+  trackingVisitorId,
+  truncateToken,
+} from './lib/identity';
+import { type IngestEvent, eventExists, readStats, writeEvent } from './lib/store';
 
 export interface Env {
   DB: D1Database;
@@ -26,9 +41,22 @@ export interface Env {
   APP_SECRET: string;
   /** Public origin of this deployment, used to build absolute URLs. */
   APP_URL?: string;
+  /** 'day' | 'week' | 'month' — matches SALT_ROTATION on the Node side. */
+  SALT_ROTATION?: string;
+  /** Set to "true" to ignore edge geo headers (local testing). */
+  SKIP_LOCATION_HEADERS?: string;
+  /** 'direct' (default) or 'queued'. Chosen by measurement in CF-1. */
+  INGEST_MODE?: string;
+  /** Emit x-d1-rows-written on ingest responses. Local verification only. */
+  INGEST_DEBUG?: string;
+  /** Replaces Kafka for the ingest buffer. */
+  EVENT_QUEUE?: Queue<IngestEvent>;
 }
 
-const MAX_BODY_BYTES = 8 * 1024;
+/** Body cap parity with the Node collector (src/lib/request.ts:1 MB). */
+const MAX_BODY_BYTES = 1024 * 1024;
+const MAX_EVENT_AGE_MS = 7 * 24 * 60 * 60 * 1000;
+const MAX_EVENT_FUTURE_MS = 5 * 60 * 1000;
 const RATE_LIMIT_WINDOW_MS = 60_000;
 const RATE_LIMIT_MAX = 1200; // matches src/features/analytics/server/send/handler.ts:219
 
@@ -47,17 +75,17 @@ interface TrackerPayload {
   eventId?: unknown;
   url?: unknown;
   referrer?: unknown;
-  hostname?: unknown;
   title?: unknown;
   screen?: unknown;
   language?: unknown;
   tag?: unknown;
   name?: unknown;
+  timestamp?: unknown;
 }
 
 /** In-isolate fixed window. Documented limitation: per-isolate, not global.
  *  Global enforcement belongs at the Cloudflare edge (WAF rate-limiting rules)
- *  and is tracked in docs/architecture/CLOUDFLARE_MIGRATION.md. */
+ *  and is tracked in docs/architecture/CLOUDFLARE_MIGRATION.md §4. */
 const buckets = new Map<string, { count: number; resetAt: number }>();
 
 function rateLimited(key: string, now: number): boolean {
@@ -70,46 +98,25 @@ function rateLimited(key: string, now: number): boolean {
   return existing.count > RATE_LIMIT_MAX;
 }
 
-const isUuid = (value: unknown): value is string =>
-  typeof value === 'string' &&
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
-
-const asTrimmedString = (value: unknown, max: number): string | null =>
-  typeof value === 'string' && value.length > 0 ? value.slice(0, max) : null;
-
-/** Split a URL into path/query/referrer parts without ever throwing. */
-function splitUrl(raw: unknown): { path: string; query: string | null } {
-  if (typeof raw !== 'string' || raw.length === 0) return { path: '/', query: null };
-  try {
-    const url = new URL(raw, 'https://placeholder.invalid');
-    return {
-      path: (url.pathname || '/').slice(0, 500),
-      query: (url.search || '').slice(0, 500) || null,
-    };
-  } catch {
-    return { path: '/', query: null };
-  }
+export function isUuid(value: unknown): value is string {
+  return (
+    typeof value === 'string' &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value)
+  );
 }
 
-function hostnameOf(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  try {
-    return new URL(raw, 'https://placeholder.invalid').hostname.slice(0, 100) || null;
-  } catch {
-    return null;
-  }
+function asTrimmedString(value: unknown, max: number): string | null {
+  return typeof value === 'string' && value.length > 0 ? value.slice(0, max) : null;
 }
 
-/**
- * Always-on origin binding: an event whose URL host is not the site's domain
- * (or a subdomain of it) is rejected. This is the control recommended by
- * docs/architecture/MINILYTICS_BACKEND_COMPARISON.md §6 item 1 — it prevents
- * cross-site event poisoning when a website id is public.
- */
-function hostnameMatchesSite(hostname: string | null, siteDomain: string | null): boolean {
+function opaqueToken(value: unknown): string | null {
+  return typeof value === 'string' && value.length > 0 ? truncateToken(value) : null;
+}
+
+export function hostnameMatchesSite(hostname: string | null, siteDomain: string | null): boolean {
   if (!hostname || !siteDomain) return true; // no domain configured -> cannot enforce
   const site = siteDomain.toLowerCase().replace(/^www\./, '');
-  const host = hostname.toLowerCase();
+  const host = hostname.toLowerCase().replace(/^www\./, '');
   return host === site || host.endsWith(`.${site}`);
 }
 
@@ -141,9 +148,54 @@ function corsHeaders(request: Request): Record<string, string> {
     // Access-Control-Allow-Origin: * already set for /api/send in next.config.ts.
     'Access-Control-Allow-Origin': origin || '*',
     'Access-Control-Allow-Methods': 'POST, OPTIONS, GET',
-    'Access-Control-Allow-Headers': 'Content-Type, x-talivia-cache, Authorization',
+    'Access-Control-Allow-Headers':
+      'Content-Type, x-talivia-cache, x-talivia-api-key, Authorization',
     'Access-Control-Max-Age': '86400',
   };
+}
+
+/**
+ * Read a text body with a hard byte cap, including chunked requests that carry
+ * no Content-Length (the Node collector does the same in readRequestBody).
+ */
+export async function readTextWithLimit(
+  request: Request,
+  maxBytes: number,
+): Promise<string | null> {
+  const declared = Number(request.headers.get('content-length') ?? 0);
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    return null;
+  }
+
+  if (!request.body) return '';
+
+  const reader = request.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        return null;
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+
+  const bytes = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+
+  return new TextDecoder('utf-8', { fatal: false, ignoreBOM: true }).decode(bytes);
 }
 
 /** GET /api/health — same shape as the existing readiness probe. */
@@ -155,7 +207,7 @@ async function health(env: Env): Promise<Response> {
         ok: true,
         service: 'revenuelens-cloudflare',
         database: 'up',
-        version: 'cf-foundation-0.1.0',
+        version: 'cf-1.0.0',
       },
       200,
     );
@@ -164,17 +216,22 @@ async function health(env: Env): Promise<Response> {
   }
 }
 
-interface StoredEvent {
-  duplicate: boolean;
-  cache: string;
+function debugHeaders(env: Env, rows: { written: number; read: number }): Record<string, string> {
+  if (env.INGEST_DEBUG !== '1') return {};
+  return {
+    'x-d1-rows-written': String(rows.written),
+    'x-d1-rows-read': String(rows.read),
+  };
 }
 
 /**
  * POST /api/send — tracker ingest.
  *
- * Write path is a single `db.batch()`: one D1 round trip for the whole event.
- * D1 is single-threaded per database, so minimising per-request round trips is
- * the primary throughput lever (developers.cloudflare.com/d1/platform/limits).
+ * Direct mode writes visitor+session+event in one `db.batch()` (one round trip;
+ * D1 is single-threaded per database). Queued mode enqueues the fully computed
+ * row and the consumer performs the same batch, which trades latency for write
+ * batching — the choice is made by measurement, not assumption (see
+ * docs/architecture/CLOUDFLARE_MIGRATION.md §7).
  */
 async function ingest(request: Request, env: Env): Promise<Response> {
   const now = Date.now();
@@ -187,8 +244,8 @@ async function ingest(request: Request, env: Env): Promise<Response> {
     return json({ error: 'rate_limited' }, 429, { 'Retry-After': '60', ...corsHeaders(request) });
   }
 
-  const raw = await request.text();
-  if (raw.length > MAX_BODY_BYTES) {
+  const raw = await readTextWithLimit(request, MAX_BODY_BYTES);
+  if (raw === null) {
     return json({ error: 'payload_too_large' }, 413, corsHeaders(request));
   }
 
@@ -212,9 +269,7 @@ async function ingest(request: Request, env: Env): Promise<Response> {
   }
 
   const websiteId = payload.website;
-  const sessionId = payload.sessionId;
-  const eventId = payload.eventId;
-  if (!isUuid(websiteId) || !isUuid(sessionId) || !isUuid(eventId)) {
+  if (!isUuid(websiteId)) {
     return json({ error: 'invalid_identifiers' }, 400, corsHeaders(request));
   }
 
@@ -234,122 +289,134 @@ async function ingest(request: Request, env: Env): Promise<Response> {
     return json({ error: 'missing_url' }, 400, corsHeaders(request));
   }
 
-  const urlHostname = hostnameOf(url);
-  if (!hostnameMatchesSite(urlHostname, site.domain)) {
+  const attribution = parseAttribution(
+    url,
+    typeof payload.referrer === 'string' ? payload.referrer : null,
+  );
+
+  if (!hostnameMatchesSite(attribution.hostname, site.domain)) {
     return json({ error: 'origin_mismatch' }, 403, corsHeaders(request));
   }
 
-  const { path, query } = splitUrl(url);
-  const referrer = asTrimmedString(payload.referrer, 2000);
-  const referrerHostname = referrer ? hostnameOf(referrer) : null;
-  const referrerParts = referrer ? splitUrl(referrer) : { path: '', query: null };
+  // A public collector must not accept arbitrarily old or future events:
+  // backdating distorts reports and can burn another tenant's usage window.
+  const timestamp = typeof payload.timestamp === 'number' ? payload.timestamp : null;
+  const occurredAt = timestamp ? timestamp * 1000 : now;
+  if (occurredAt < now - MAX_EVENT_AGE_MS || occurredAt > now + MAX_EVENT_FUTURE_MS) {
+    return json({ error: 'timestamp_out_of_range' }, 400, corsHeaders(request));
+  }
 
-  const cf = (request as Request & { cf?: Record<string, string> }).cf ?? {};
-  const eventType = payload.name != null ? EVENT_TYPE.customEvent : EVENT_TYPE.pageView;
+  const appSecret = env.APP_SECRET;
+  if (!appSecret) {
+    return json({ error: 'server_misconfigured' }, 500, corsHeaders(request));
+  }
 
-  const event = {
-    event_id: eventId,
-    website_id: websiteId,
-    session_id: sessionId,
-    visitor_id: null, // visitor identity derivation is ported in CF-1
-    created_at: now,
-    url_path: path,
-    url_query: query,
-    referrer_path: referrer ? referrerParts.path : null,
-    referrer_query: referrer ? referrerParts.query : null,
-    referrer_domain: referrerHostname,
-    page_title: asTrimmedString(payload.title, 500),
-    utm_source: null,
-    utm_medium: null,
-    utm_campaign: null,
-    utm_content: null,
-    utm_term: null,
-    event_type: eventType,
-    event_name: asTrimmedString(payload.name, 50),
-    tag: asTrimmedString(payload.tag, 50),
-    hostname: urlHostname,
-    gclid: null,
-    fbclid: null,
-    msclkid: null,
-    ttclid: null,
-  };
+  // --- identity (same derivation as the Node collector)
+  const visitorToken = await deriveVisitorToken({
+    websiteId,
+    ip,
+    userAgent,
+    saltRotation: env.SALT_ROTATION || 'month',
+    occurredAt,
+    appSecret,
+  });
+  const sessionToken =
+    opaqueToken(payload.sessionId) ?? (await deriveSessionToken(visitorToken, occurredAt));
 
-  // Idempotency: event_id is the primary key, so a retried beacon cannot
-  // double-count. Probe first so we can answer `duplicate` honestly.
-  const alreadyThere = await env.DB.prepare('SELECT 1 AS x FROM website_event WHERE event_id = ?1')
-    .bind(eventId)
-    .first();
-  if (alreadyThere) {
+  const visitorId = await trackingVisitorId(websiteId, visitorToken, appSecret);
+  const sessionId = await trackingSessionId(websiteId, sessionToken, appSecret);
+
+  const eventId = opaqueToken(payload.eventId)
+    ? await clientEventId(websiteId, truncateToken(payload.eventId as string), appSecret)
+    : crypto.randomUUID();
+
+  if (await eventExists(env.DB, eventId)) {
     return json({ cache: '', disabled: false, duplicate: true }, 202, corsHeaders(request));
   }
 
-  const session = await env.DB.prepare(
-    'SELECT 1 AS x FROM session WHERE session_id = ?1 AND website_id = ?2',
-  )
-    .bind(sessionId, websiteId)
-    .first();
+  // --- geo/device: request.cf first, provider headers second
+  const cf = (request as Request & { cf?: RequestCf }).cf;
+  const location = clientLocation({
+    cf,
+    headers: request.headers,
+    skipHeaders: env.SKIP_LOCATION_HEADERS === 'true',
+  });
 
-  const statements = [
-    env.DB.prepare(
-      `INSERT INTO session (session_id, website_id, visitor_id, browser, os, device, screen, language,
-                            country, region, city, distinct_id, created_at)
-       VALUES (?1, ?2, NULL, NULL, NULL, NULL, ?3, ?4, ?5, ?6, ?7, NULL, ?8)
-       ON CONFLICT (session_id) DO NOTHING`,
-    ).bind(
-      sessionId,
-      websiteId,
-      asTrimmedString(payload.screen, 11),
-      asTrimmedString(payload.language, 35),
-      asTrimmedString(cf.country, 2),
-      asTrimmedString(cf.region, 20),
-      asTrimmedString(cf.city, 50),
-      now,
-    ),
-    env.DB.prepare(
-      `INSERT INTO website_event (event_id, website_id, session_id, visitor_id, created_at, url_path, url_query,
-                                  referrer_path, referrer_query, referrer_domain, page_title, utm_source, utm_medium,
-                                  utm_campaign, utm_content, utm_term, event_type, event_name, tag, hostname,
-                                  gclid, fbclid, msclkid, ttclid)
-       VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?24)
-       ON CONFLICT (event_id) DO NOTHING`,
-    ).bind(
-      event.event_id,
-      event.website_id,
-      event.session_id,
-      event.visitor_id,
-      event.created_at,
-      event.url_path,
-      event.url_query,
-      event.referrer_path,
-      event.referrer_query,
-      event.referrer_domain,
-      event.page_title,
-      event.utm_source,
-      event.utm_medium,
-      event.utm_campaign,
-      event.utm_content,
-      event.utm_term,
-      event.event_type,
-      event.event_name,
-      event.tag,
-      event.hostname,
-      event.gclid,
-      event.fbclid,
-      event.msclkid,
-      event.ttclid,
-    ),
-  ];
+  // Referrers on the site's own domain are internal navigation, not acquisition.
+  const ownedReferrer = isOwnedHostname(attribution.referrerDomain, [attribution.hostname]);
+  const eventType = payload.name != null ? EVENT_TYPE.customEvent : EVENT_TYPE.pageView;
+  const firstSource = firstTouchSource({
+    utmSource: attribution.utmSource,
+    referrerDomain: attribution.referrerDomain,
+    siteHostname: attribution.hostname,
+  });
 
-  // session creation and event insert in ONE round trip
-  await env.DB.batch(statements);
+  const event: IngestEvent = {
+    eventId,
+    websiteId,
+    sessionId,
+    visitorId,
+    visitorToken,
+    createdAt: occurredAt,
 
-  const result: StoredEvent = { duplicate: false, cache: '' };
-  void session;
-  return json(
-    { cache: result.cache, disabled: false, duplicate: result.duplicate },
-    202,
-    corsHeaders(request),
-  );
+    urlPath: attribution.path,
+    urlQuery: attribution.query,
+    referrerPath: ownedReferrer ? '' : attribution.referrerPath,
+    referrerQuery: ownedReferrer ? '' : attribution.referrerQuery,
+    referrerDomain: ownedReferrer ? '' : attribution.referrerDomain,
+    pageTitle: asTrimmedString(payload.title, 500),
+    hostname: attribution.hostname,
+    eventType,
+    eventName: asTrimmedString(payload.name, 50),
+    tag: asTrimmedString(payload.tag, 50),
+
+    utmSource: attribution.utmSource,
+    utmMedium: attribution.utmMedium,
+    utmCampaign: attribution.utmCampaign,
+    utmContent: attribution.utmContent,
+    utmTerm: attribution.utmTerm,
+    gclid: attribution.gclid,
+    gclsrc: attribution.gclsrc,
+    wbraid: attribution.wbraid,
+    gbraid: attribution.gbraid,
+    fbclid: attribution.fbclid,
+    msclkid: attribution.msclkid,
+    ttclid: attribution.ttclid,
+    lifatid: attribution.lifatid,
+    twclid: attribution.twclid,
+
+    browser: getBrowser(userAgent),
+    os: getOs(userAgent),
+    device: getDevice(userAgent, typeof payload.screen === 'string' ? payload.screen : ''),
+    screen: asTrimmedString(payload.screen, 11),
+    language: asTrimmedString(payload.language, 35),
+    country: asTrimmedString(location?.country, 2),
+    region: asTrimmedString(location?.region, 20),
+    city: asTrimmedString(location?.city, 50),
+
+    captureFirstTouch: eventType === EVENT_TYPE.pageView,
+    firstTouch: {
+      source: firstSource,
+      medium: attribution.utmMedium,
+      campaign: attribution.utmCampaign,
+      referrerDomain: ownedReferrer ? null : attribution.referrerDomain || null,
+      referrerPath: ownedReferrer ? null : attribution.referrerPath || null,
+      referrerQuery: ownedReferrer ? null : attribution.referrerQuery || null,
+      landingPath: attribution.path || '/',
+    },
+  };
+
+  if (env.INGEST_MODE === 'queued' && env.EVENT_QUEUE) {
+    await env.EVENT_QUEUE.send(event);
+    return json({ cache: '', disabled: false, duplicate: false }, 202, corsHeaders(request));
+  }
+
+  const result = await writeEvent(env.DB, event);
+
+  return json({ cache: '', disabled: false, duplicate: result.duplicate }, 202, {
+    ...corsHeaders(request),
+    ...debugHeaders(env, { written: result.rowsWritten, read: result.rowsRead }),
+  });
 }
 
 /** Same digests as src/lib/crypto.ts so Node-minted keys verify on Workers. */
@@ -410,51 +477,9 @@ async function stats(request: Request, env: Env, websiteIdFromUrl: string): Prom
   if (!site) return json({ error: 'not_found' }, 404);
 
   const since = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  const body = await readStats(env.DB, apiKey.website_id, since);
 
-  // Tenant scoping is IN the SQL: website_id is a bound parameter, never
-  // derived from user input, and never omitted.
-  const [totals, byDay, topPaths] = await env.DB.batch([
-    env.DB.prepare(
-      `SELECT
-         COUNT(*) AS events,
-         COUNT(DISTINCT session_id) AS sessions,
-         COUNT(DISTINCT visitor_id) AS visitors
-       FROM website_event
-       WHERE website_id = ?1 AND created_at >= ?2`,
-    ).bind(apiKey.website_id, since),
-    env.DB.prepare(
-      `SELECT (created_at / 86400000) AS day, COUNT(*) AS events
-       FROM website_event
-       WHERE website_id = ?1 AND created_at >= ?2
-       GROUP BY day
-       ORDER BY day ASC`,
-    ).bind(apiKey.website_id, since),
-    env.DB.prepare(
-      `SELECT url_path AS path, COUNT(*) AS events
-       FROM website_event
-       WHERE website_id = ?1 AND created_at >= ?2
-       GROUP BY url_path
-       ORDER BY events DESC
-       LIMIT 50`,
-    ).bind(apiKey.website_id, since),
-  ]);
-
-  const totalRow = totals.results[0] as { events: number; sessions: number; visitors: number };
-
-  return json(
-    {
-      websiteId: apiKey.website_id,
-      range: { from: since, to: Date.now() },
-      totals: {
-        events: totalRow.events ?? 0,
-        sessions: totalRow.sessions ?? 0,
-        visitors: totalRow.visitors ?? 0,
-      },
-      series: byDay.results,
-      topPaths: topPaths.results,
-    },
-    200,
-  );
+  return json(body, 200);
 }
 
 export default {
@@ -482,4 +507,27 @@ export default {
 
     return securityHeaders(response);
   },
-} satisfies ExportedHandler<Env>;
+
+  /** Queue consumer: the same write path used by direct mode. */
+  async queue(batch: MessageBatch<IngestEvent>, env: Env): Promise<void> {
+    for (const message of batch.messages) {
+      try {
+        const result = await writeEvent(env.DB, message.body);
+        console.log('cf.queue.write', {
+          eventId: message.body.eventId,
+          websiteId: message.body.websiteId,
+          duplicate: result.duplicate,
+          rowsWritten: result.rowsWritten,
+          rowsRead: result.rowsRead,
+        });
+        message.ack();
+      } catch (error) {
+        console.error('cf.queue.write_failed', {
+          websiteId: message.body?.websiteId,
+          message: error instanceof Error ? error.message : String(error),
+        });
+        message.retry();
+      }
+    }
+  },
+} satisfies ExportedHandler<Env, IngestEvent>;

@@ -26,5 +26,8 @@
     "forceConsistentCasingInFileNames": true,
     "types": ["@cloudflare/workers-types"]
   },
-  "include": ["cf/**/*.ts"]
+  "include": ["cf/**/*.ts"],
+  // vitest globals are not part of the Worker type surface; tests are typechecked
+  // by the app tsconfig's vitest types through `pnpm exec vitest`, not here.
+  "exclude": ["cf/**/*.test.ts"]
 }

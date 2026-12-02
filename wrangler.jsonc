@@ -34,7 +34,7 @@
       "database_id": "00000000-0000-0000-0000-000000000000",
       "migrations_dir": "cf/migrations"
     }
-  ]
+  ],
 
   // -------------------------------------------------------------------------
   // NOT YET BOUND — declared here as the migration inventory so each phase
@@ -50,10 +50,12 @@
   // "r2_buckets": [{ "binding": "REPLAY", "bucket_name": "revenuelens-replay" }],
 
   // Replaces Kafka for the ingest buffer and the attribution job queue.
-  // "queues": {
-  //   "producers": [{ "binding": "EVENT_QUEUE", "queue": "revenuelens-events" }],
-  //   "consumers": [{ "queue": "revenuelens-events", "max_batch_size": 100, "max_retries": 5 }]
-  // },
+  // CF-1 implements both paths and picks one by measurement; create the queue
+  // with:  npx wrangler queues create revenuelens-events
+  "queues": {
+    "producers": [{ "binding": "EVENT_QUEUE", "queue": "revenuelens-events" }],
+    "consumers": [{ "queue": "revenuelens-events", "max_batch_size": 100, "max_retries": 5 }]
+  }
 
   // Replaces croner in-process cron (src/features/system/cron) — 5 jobs today.
   // "triggers": { "crons": ["0 3 * * *", "15 3 * * *", "30 3 * * *", "45 3 * * *", "0 4 * * *"] },
