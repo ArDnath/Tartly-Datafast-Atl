@@ -4896,3 +4896,46 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 - **Next:** CF-1 — visitor identity, attribution columns, edge rate limiting,
   Queues buffering; then CF-2 puts the Next.js app on Workers via
   `@opennextjs/cloudflare`.
+
+## 2026-12-02 — Cloudflare CF-1: visitor identity, attribution, write-cost probe
+
+- **Branch:** `feature/cf-1-identity` off `feature/cloudflare-foundation` (the
+  41 unrelated `src/**` landing-polish files stayed untouched and unstaged).
+- **Built:** `cf/migrations/0003_visitor_attribution.sql` (`visitor`,
+  `customer_identity`, `visitor_identity_link` at Prisma column parity + five
+  missing click-id columns), `cf/lib/identity.ts` (WebCrypto port of
+  `hash`/`secret`/`uuid`, cookieless visitor + 30-minute session tokens,
+  rotation salts), `cf/lib/attribution.ts` (UTM, 9 click ids, sensitive-param
+  filtering, first-touch rule), `cf/lib/geo.ts` (`request.cf` first, then
+  `cf-*`/Vercel/CloudFront headers, device/browser/os), `cf/lib/store.ts`
+  (batched visitor+session+event upsert, `meta.rows_written` capture,
+  first/last-touch stats), rewritten `cf/worker.ts` ingest and queue consumer,
+  `scripts/cf-smoke.mjs` (35-check matrix), `scripts/cf-load.mjs` (direct vs
+  queued), plus `vitest`/`tsconfig.cf` wiring and `gate:scripts-syntax` entries.
+- **Defects fixed (found by reading the real tracker, not assumed):**
+  1. CF-0 required `sessionId`/`eventId` to be UUIDs; the tracker sends
+     `s_<uuid>` / `e_<uuid>` tokens, so **every real beacon would have been
+     rejected**. Now tokens are mapped to the stored UUIDs the Node collector
+     derives.
+  2. CF-0 stored the raw `url_query`/`referrer_query`; OAuth codes, `state` and
+     access tokens could be persisted. Now filtered through the product's own
+     sensitive-param list.
+  3. CF-0 wrote no `visitor` row, so first/last-touch attribution was not
+     recoverable. Now the per-beacon visitor upsert captures first touch once
+     and never rewrites it.
+- **Proof (local workerd + local D1, 2026-12-02):** `0003` applies (11
+  statements); 55 identity/attribution/geo unit tests pass, including parity
+  against the real `src/lib/crypto.ts` and analytics helpers; functional
+  harness **35/35 passed**; rate limit 429 at request 1201; direct vs queued
+  load measured (direct 139.2 req/s, p99 121.3 ms, 5.70 `rows_written`/event;
+  queued 50.8 req/s, p99 5,548.9 ms, same writes). Full `pnpm gate` green.
+- **Decision:** direct D1 write is the default; `INGEST_MODE=queued` stays
+  implemented but off. Rationale and numbers in `docs/LOAD_TEST.md`.
+- **UNVERIFIED / BLOCKED:** no Cloudflare account access in this environment
+  (`wrangler whoami` → "Not logged in"), so D1 creation, remote migration,
+  secret install, deploy, production geo and the remote A5 matrix are
+  **BLOCKED**. Exact human commands are in
+  `docs/architecture/CLOUDFLARE_MIGRATION.md` §6.1. Production rate limiting
+  must be a Cloudflare edge rule (per-isolate counter is local only).
+- **Next:** after the human logs in, run the §6.1 deploy block; then CF-2
+  (full Next.js app on Workers via `@opennextjs/cloudflare`).

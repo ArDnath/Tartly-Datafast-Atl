@@ -156,15 +156,15 @@ external credentials listed in `.env`.
 
 Each phase has one exit gate and must leave `pnpm gate` green (AGENTS.md rule 14).
 
-| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                    |
-| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ------------------------- |
-| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**     |
-| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | NOT STARTED               |
-| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | NOT STARTED               |
-| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | NOT STARTED               |
-| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | NOT STARTED               |
-| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED               |
-| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5) |
+| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                                               |
+| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
+| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**                                |
+| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | **CODE COMPLETE (local) — see §6.1; deploy BLOCKED** |
+| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | NOT STARTED                                          |
+| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | NOT STARTED                                          |
+| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | NOT STARTED                                          |
+| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED                                          |
+| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5)                            |
 
 ### Ranked blockers found in the current code (from a full dependency audit)
 
@@ -232,17 +232,86 @@ Re-probed: #12 now `404`. Regression recorded in
 
 ---
 
+## 6.1 Evidence — phase CF-1 (2026-12-02)
+
+Identity, attribution, edge geo, write-cost instrumentation, and the
+direct-vs-queue decision. Local workerd + local D1 only; **the deploy is
+BLOCKED** (no Cloudflare credentials in this environment).
+
+### What changed
+
+| Area             | Change                                                                                                                                                       |
+| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Identity         | Ported `hash`/`secret`/`uuid` to WebCrypto (`cf/lib/identity.ts`); visitor/session/event ids are byte-identical to the Node collector (parity suite below).  |
+| Tracker contract | `sessionId`/`eventId` are now accepted as `s_<uuid>` / `e_<uuid>` **tokens** and mapped to stored UUIDs. CF-0 rejected real tracker beacons.                 |
+| Attribution      | Full UTM set + 9 click ids (`gclid`, `gclsrc`, `wbraid`, `gbraid`, `fbclid`, `msclkid`, `ttclid`, `li_fat_id`, `twclid`); `0003` adds the 5 missing columns. |
+| Privacy          | `url_query` / `referrer_query` filtered through the sensitive-param list (`code`, `state`, `access_token`, …). CF-0 stored them raw.                         |
+| First touch      | `visitor` upsert stores first source/medium/campaign/referrer/landing path and never rewrites it; matching SQL in `cf/lib/store.ts`.                         |
+| Geo/device       | `request.cf` first, then `cf-*`/Vercel/CloudFront headers; device from UA + screen.                                                                          |
+| Cost metering    | `x-d1-rows-written` / `x-d1-rows-read` (local only, `INGEST_DEBUG=1`).                                                                                       |
+| Buffer           | `INGEST_MODE=queued` + queue consumer implemented and measured; **direct is the default**.                                                                   |
+
+### Proof
+
+| #   | Check                                              | Result                                                                                                                         |
+| --- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| 1   | `cf/lib/*.test.ts` unit + parity suite             | **VERIFIED** — 55 tests pass; visitor/session/event ids, salt periods and tokens equal the real Node helpers                   |
+| 2   | `pnpm cf:migrate` → `0003_visitor_attribution.sql` | **VERIFIED** — 11 statements, ✅ (local)                                                                                       |
+| 3   | `node scripts/cf-smoke.mjs` (full matrix, local)   | **VERIFIED** — **35 passed, 0 failed** (health, ingest, idempotency, origin, bots, size, timestamp window, auth, cross-tenant) |
+| 4   | Tracker-shaped beacon (`e_…`/`s_…`) accepted       | **VERIFIED** — 202, stored under derived uuid                                                                                  |
+| 5   | UTM + all 9 click ids stored                       | **VERIFIED** — SQL assertion on `website_event`                                                                                |
+| 6   | Sensitive query params stripped                    | **VERIFIED** — no `code=` / `token=` in `url_query`, `referrer_query`                                                          |
+| 7   | First touch immutable, returning visitor same id   | **VERIFIED** — later `utm_source=twitter` did not overwrite `google`                                                           |
+| 8   | Edge geo + device/browser/os                       | **VERIFIED** locally (`request.cf` gives the runner's real location); production geo **UNVERIFIED** until deploy               |
+| 9   | Rate limit 1200/min → 429 + `Retry-After`          | **VERIFIED** — limited at request 1201                                                                                         |
+| 10  | Direct load: 500 events, concurrency 10            | **VERIFIED** — 139.2 req/s, p99 121.3 ms, **5.70 `rows_written`/event**                                                        |
+| 11  | Queued load: 500 events, concurrency 10            | **VERIFIED** — 50.8 req/s, p99 5,548.9 ms, same 5.70 `rows_written`/event (consumer), 500/500 drained                          |
+| 12  | Deployed worker + remote D1 + remote A5 matrix     | **BLOCKED** — `wrangler whoami` returns "Not logged in"; see human action below                                                |
+
+Full load table: `docs/LOAD_TEST.md` (2026-12-02 section).
+
+### Decision: direct write path is the default
+
+The queue does not reduce D1 cost (identical `rows_written`), lowers throughput
+locally (50.8 vs 139.2 req/s) and its tail is 45× worse under the same burst.
+`INGEST_MODE=queued` remains available behind an env var for a future measured
+need. Cloudflare's real queue batching is **UNVERIFIED** (needs deploy, CF-5).
+
+### Security notes
+
+- Tenant id always comes from the API key; URL id mismatch → `404`.
+- Every statement binds `website_id`; no SQL interpolation of caller input.
+- Visitor token is `hash(websiteId, ip, ua, salt, secret)` truncated to 100 —
+  the raw IP is never stored.
+- Rate limiting is per-isolate. Global enforcement must be a Cloudflare
+  rate-limiting rule; **UNVERIFIED** because it needs the account.
+
+### Human action required (deploy)
+
+```bash
+npx wrangler login                 # interactive, in your terminal
+npx wrangler d1 create revenuelens # paste database_id into wrangler.jsonc
+npx wrangler queues create revenuelens-events
+pnpm cf:migrate:remote
+npx wrangler secret put APP_SECRET # SAME value as .env
+pnpm cf:deploy
+node scripts/cf-smoke.mjs --url https://<worker>.workers.dev --remote
+node scripts/cf-load.mjs  --url https://<worker>.workers.dev --remote --events 200
+```
+
+---
+
 ## 7. Risks and open items
 
-| Item                                             | Status         | Note                                                                                                                                                                                               |
-| ------------------------------------------------ | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deploy to a real Cloudflare account              | **BLOCKED**    | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
-| D1 write volume under real ingest                | **UNVERIFIED** | §2.3 index reduction is reasoned, not measured. CF-1 must measure rows-written per event with `meta.rows_written`.                                                                                 |
-| `pnpm gate` on this branch                       | **UNVERIFIED** | must be run before merge (rule 14).                                                                                                                                                                |
-| Analytics Engine as ClickHouse replacement       | **UNVERIFIED** | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
-| Cron Trigger parity for 5 jobs                   | NOT STARTED    | CF-4                                                                                                                                                                                               |
-| 100-parameter / 50-byte-LIKE audit of report SQL | NOT STARTED    | CF-3 — this is likely the largest single work item.                                                                                                                                                |
-| Session replay payloads → R2                     | NOT STARTED    | D1's 2 MB value cap makes this mandatory, not optional.                                                                                                                                            |
+| Item                                             | Status               | Note                                                                                                                                                                                               |
+| ------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy to a real Cloudflare account              | **BLOCKED**          | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
+| D1 write volume under real ingest                | **VERIFIED (local)** | 5.70 `rows_written`/event measured locally (`docs/LOAD_TEST.md`); production number **UNVERIFIED** until deploy.                                                                                   |
+| `pnpm gate` on this branch                       | **VERIFIED**         | green locally before commit (format, lint, app+cf typecheck, docs, tests, scripts, secret-scan, audit, build).                                                                                     |
+| Analytics Engine as ClickHouse replacement       | **UNVERIFIED**       | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
+| Cron Trigger parity for 5 jobs                   | NOT STARTED          | CF-4                                                                                                                                                                                               |
+| 100-parameter / 50-byte-LIKE audit of report SQL | NOT STARTED          | CF-3 — this is likely the largest single work item.                                                                                                                                                |
+| Session replay payloads → R2                     | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional.                                                                                                                                            |
 
 ---
 
