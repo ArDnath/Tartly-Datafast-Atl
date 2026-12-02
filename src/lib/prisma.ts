@@ -2,6 +2,7 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { readReplicas } from '@prisma/extension-read-replicas';
 import debug from 'debug';
 import { PrismaClient } from '@/generated/prisma/client';
+import { createD1Adapter, getD1Binding } from './cloudflare-bindings';
 import { DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS, SESSION_COLUMNS } from './constants';
 import { isValidTimezone, normalizeTimezone } from './date';
 import { withDbRetry } from './db-retry';
@@ -280,7 +281,7 @@ async function rawQuery(sql: string, data: Record<string, any>, name?: string): 
   const schema = getSchema();
 
   if (schema) {
-    await withDbRetry(() => client.$executeRawUnsafe(`SET search_path TO "${schema}";`));
+    await withDbRetry(() => resolveClient().$executeRawUnsafe(`SET search_path TO "${schema}";`));
   }
 
   const query = sql?.replaceAll(/\{\{\s*(\w+)(::\w+)?\s*}}/g, (...args) => {
@@ -294,17 +295,17 @@ async function rawQuery(sql: string, data: Record<string, any>, name?: string): 
   });
 
   // Analytics reads are idempotent, so retrying a suspended Neon compute is safe.
-  if (process.env.DATABASE_REPLICA_URL && '$replica' in client) {
-    return withDbRetry(() => client.$replica().$queryRawUnsafe(query, ...params));
+  if (process.env.DATABASE_REPLICA_URL && '$replica' in resolveClient()) {
+    return withDbRetry(() => (resolveClient() as any).$replica().$queryRawUnsafe(query, ...params));
   }
-  return withDbRetry(() => client.$queryRawUnsafe(query, ...params));
+  return withDbRetry(() => resolveClient().$queryRawUnsafe(query, ...params));
 }
 
 async function pagedQuery<T>(model: string, criteria: T, filters?: QueryFilters) {
   const { page = 1, pageSize, orderBy, sortDescending = false, search } = filters || {};
   const size = +pageSize || DEFAULT_PAGE_SIZE;
 
-  const data = await client[model].findMany({
+  const data = await resolveClient()[model].findMany({
     ...criteria,
     ...{
       ...(size > 0 && { take: +size, skip: +size * (+page - 1) }),
@@ -318,7 +319,7 @@ async function pagedQuery<T>(model: string, criteria: T, filters?: QueryFilters)
     },
   });
 
-  const count = await client[model].count({ where: (criteria as any).where });
+  const count = await resolveClient()[model].count({ where: (criteria as any).where });
 
   return { data, count, page: +page, pageSize: size, orderBy, search };
 }
@@ -377,16 +378,52 @@ function getSearchParameters(query: string, filters: Record<string, any>[]) {
 }
 
 function transaction(input: any, options?: any) {
-  return client.$transaction(input, options);
+  return resolveClient().$transaction(input, options);
 }
 
 function getSchema() {
+  // D1 has no schemas, and the Workers runtime has no DATABASE_URL at all.
+  if (!process.env.DATABASE_URL) {
+    return null;
+  }
+
   const connectionUrl = new URL(process.env.DATABASE_URL);
 
   return connectionUrl.searchParams.get('schema');
 }
 
+/**
+ * The Cloudflare D1 client (CF-2). D1 is SQLite behind Prisma's official
+ * `@prisma/adapter-d1`, so model queries and `$queryRaw` templates work; the
+ * PostgreSQL-specific raw analytics SQL is ported in CF-3.
+ */
+function getD1Client(db: NonNullable<ReturnType<typeof getD1Binding>>) {
+  const logQuery = process.env.LOG_QUERY;
+
+  const baseClient = new PrismaClient({
+    adapter: createD1Adapter(db) as never,
+    errorFormat: 'pretty',
+    ...(logQuery ? PRISMA_LOG_OPTIONS : {}),
+  });
+
+  if (logQuery) {
+    baseClient.$on('query', log);
+  }
+
+  log('Prisma initialized (D1)');
+  globalThis[PRISMA] ??= baseClient;
+
+  return baseClient;
+}
+
 function getClient() {
+  // Workers first: on Cloudflare there is no DATABASE_URL, and the binding is
+  // only visible inside a request context.
+  const d1 = getD1Binding();
+  if (d1) {
+    return getD1Client(d1);
+  }
+
   const url = process.env.DATABASE_URL;
   const replicaUrl = process.env.DATABASE_REPLICA_URL;
   const logQuery = process.env.LOG_QUERY;
@@ -454,10 +491,21 @@ function getClient() {
   return extended;
 }
 
-const client = (globalThis[PRISMA] || getClient()) as ReturnType<typeof getClient>;
+type PrismaClientLike = ReturnType<typeof getClient>;
+
+/**
+ * Lazily resolve the client. On Workers the binding only exists inside a
+ * request, so the client must not be constructed at module evaluation time
+ * (the OpenNext entrypoint installs the Cloudflare context per request).
+ */
+function resolveClient(): PrismaClientLike {
+  return (globalThis[PRISMA] as PrismaClientLike) || getClient();
+}
 
 export default {
-  client,
+  get client() {
+    return resolveClient();
+  },
   transaction,
   getAddIntervalQuery,
   getCastColumnQuery,

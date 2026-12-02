@@ -1,4 +1,5 @@
 import { withDbRetry } from '@/lib/db-retry';
+import { logger, serializeError } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,11 @@ export async function GET() {
       },
       { headers: { 'Cache-Control': 'no-store' } },
     );
-  } catch {
+  } catch (error) {
+    // The response stays generic on purpose (no driver/host fingerprinting).
+    // The reason is logged server-side so a failing probe is diagnosable.
+    logger.error('health.database_unavailable', { error: serializeError(error) });
+
     return Response.json(
       {
         ok: false,

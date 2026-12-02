@@ -1,0 +1,37 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // ---------------------------------------------------------------------------
+  // Full Next.js application on Workers (phase CF-2), via
+  // @opennextjs/cloudflare. `pnpm cf:app:build` produces `.open-next/worker.js`
+  // and this config runs it, either locally (`pnpm cf:app:dev`) or deployed
+  // (`pnpm cf:app:deploy`).
+  //
+  // It is a SECOND config on purpose: `wrangler.jsonc` still serves the CF-0/CF-1
+  // foundation slice (`cf/worker.ts`), which is the proven data layer. The two
+  // share the same D1 database_id, so both see the same local `.wrangler/state`.
+  // They are merged into one Worker in CF-6, once the whole app is ported.
+  // ---------------------------------------------------------------------------
+  "name": "revenuelens-app",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-17",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+
+  "observability": { "enabled": true },
+
+  // Static assets produced by the OpenNext build.
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "revenuelens",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "cf/migrations"
+    }
+  ]
+
+  // Bindings that the app needs but are not wired yet (each is a CF-3..CF-4
+  // task and is tracked in docs/architecture/CLOUDFLARE_MIGRATION.md §4):
+  // "kv_namespaces", "r2_buckets", "triggers", "queues".
+}

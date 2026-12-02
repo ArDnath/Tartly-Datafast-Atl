@@ -72,7 +72,10 @@
     "cf:migrate:remote": "wrangler d1 migrations apply revenuelens --remote",
     "cf:deploy": "wrangler deploy",
     "cf:types": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
-    "cf:typecheck": "tsc -p tsconfig.cf.json"
+    "cf:typecheck": "tsc -p tsconfig.cf.json",
+    "cf:app:build": "opennextjs-cloudflare build",
+    "cf:app:dev": "wrangler dev --config wrangler.app.jsonc --port 8790",
+    "cf:app:deploy": "opennextjs-cloudflare deploy -- --config wrangler.app.jsonc"
   },
   "cacheDirectories": [
     ".next/cache"
@@ -128,6 +131,7 @@
     "@dicebear/collection": "^9.4.3",
     "@dicebear/core": "^9.4.3",
     "@hello-pangea/dnd": "^17.0.0",
+    "@prisma/adapter-d1": "7.6.0",
     "@prisma/adapter-pg": "^7.6.0",
     "@prisma/client": "^7.6.0",
     "@prisma/extension-read-replicas": "^0.5.0",
