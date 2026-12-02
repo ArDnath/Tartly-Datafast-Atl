@@ -4939,3 +4939,36 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
   must be a Cloudflare edge rule (per-isolate counter is local only).
 - **Next:** after the human logs in, run the §6.1 deploy block; then CF-2
   (full Next.js app on Workers via `@opennextjs/cloudflare`).
+
+## 2026-12-02 — Cloudflare CF-2 (partial): the Next.js app boots on Workers
+
+- **Branch:** `feature/cf-1-identity` (continued; CF-2 depends on the CF-1 data
+  layer).
+- **Built:** `wrangler.app.jsonc` (second config running `.open-next/worker.js`
+  on the shared D1 database), `cf:app:build` / `cf:app:dev` / `cf:app:deploy`
+  scripts, `@prisma/adapter-d1@7.6.0` (exact version match with prisma 7.6.0,
+  verified via npm dist-tag on 2026-12-02), `src/lib/cloudflare-bindings.ts`
+  (lazy `DB` binding lookup + adapter factory, loaded through `createRequire`
+  so `@cloudflare/workers-types` never enters the app type program),
+  `src/lib/prisma.ts` rewritten for lazy client initialisation with a D1 branch,
+  and `/api/health` now logs the redacted failure reason server-side while
+  keeping the response generic.
+- **Why lazy init:** the Cloudflare context only exists inside a request, and
+  the OpenNext entrypoint installs it per request. A module-scope Prisma client
+  would have been constructed before the binding existed and permanently fallen
+  back to PostgreSQL.
+- **Proof (local workerd + local D1):** `pnpm cf:app:build` → "Worker saved in
+  `.open-next/worker.js`"; `wrangler dev` serves `/` (281,546 bytes), `/login`
+  (`Login | Tartly`, 14,682 bytes) and `/pricing` (37,930 bytes) with 200, and
+  `/api/health/live` 200. `tsc --noEmit` clean (no workers-types leakage);
+  3 adapter tests pass.
+- **BLOCKED (verified, not assumed):** `/api/health` returns 503 and logs
+  `PrismaClientInitializationError: The Driver Adapter '@prisma/adapter-d1',
+  based on 'sqlite', is not compatible with the provider 'postgres' specified
+  in the Prisma schema.` Prisma needs a client generated from a SQLite schema,
+  and `prisma/schema.prisma` uses PostgreSQL-only constructs (native `@db.*`
+  types, enums, `Json`, scalar lists, `Unsupported`). Login and any
+  authenticated dashboard render are blocked behind this.
+- **Next:** translate the Prisma schema for the D1 client (or adopt the
+  documented facade strategy), add the auth/tenancy tables to `cf/migrations`,
+  then re-run the CF-2 exit gate (`/api/health` + login + dashboard).

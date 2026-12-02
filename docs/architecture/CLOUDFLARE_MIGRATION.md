@@ -156,15 +156,15 @@ external credentials listed in `.env`.
 
 Each phase has one exit gate and must leave `pnpm gate` green (AGENTS.md rule 14).
 
-| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                                               |
-| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ---------------------------------------------------- |
-| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**                                |
-| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | **CODE COMPLETE (local) — see §6.1; deploy BLOCKED** |
-| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | NOT STARTED                                          |
-| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | NOT STARTED                                          |
-| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | NOT STARTED                                          |
-| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED                                          |
-| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5)                            |
+| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                                                                  |
+| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**                                                   |
+| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | **CODE COMPLETE (local) — see §6.1; deploy BLOCKED**                    |
+| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | **IN PROGRESS — see §6.2; DB path BLOCKED on the Prisma sqlite schema** |
+| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | NOT STARTED                                                             |
+| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | NOT STARTED                                                             |
+| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED                                                             |
+| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5)                                               |
 
 ### Ranked blockers found in the current code (from a full dependency audit)
 
@@ -301,11 +301,66 @@ node scripts/cf-load.mjs  --url https://<worker>.workers.dev --remote --events 2
 
 ---
 
+## 6.2 Evidence — phase CF-2 (partial, 2026-12-02)
+
+CF-2 is the large phase. This session completed the **OpenNext integration and
+D1 adapter wiring** and found the exact blocker that keeps the database path
+from working. Login and dashboard render are **BLOCKED**, not claimed.
+
+### What changed
+
+| Area           | Change                                                                                                                                                                                                                                            |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| OpenNext       | `pnpm cf:app:build` (`opennextjs-cloudflare build`) produces `.open-next/worker.js` + assets; `wrangler.app.jsonc` runs it (second config, shares the D1 database with the CF-1 slice).                                                           |
+| Prisma adapter | `@prisma/adapter-d1@7.6.0` installed (exact match with prisma 7.6.0, npm dist-tag verified 2026-12-02).                                                                                                                                           |
+| Client init    | `src/lib/prisma.ts` is now lazily initialised: on Workers it builds a D1 client from the `DB` binding, otherwise it keeps `@prisma/adapter-pg`. A module-scope client was impossible because the binding only exists inside a request.            |
+| Type isolation | `src/lib/cloudflare-bindings.ts` loads `@prisma/adapter-d1` and `@opennextjs/cloudflare` through `createRequire`, so their `.d.ts` (which imports `@cloudflare/workers-types`) never enters the app type program. Verified: `tsc --noEmit` clean. |
+| Observability  | `/api/health` now logs `health.database_unavailable` with a redacted error while keeping the response generic. This is what surfaced the blocker below.                                                                                           |
+
+### Proof
+
+| #   | Check                                             | Result                                                                                                                                                                                                    |
+| --- | ------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `pnpm cf:app:build`                               | **VERIFIED** — "Worker saved in `.open-next/worker.js`", exit 0                                                                                                                                           |
+| 2   | `pnpm cf:app:dev` (`wrangler dev`, workerd + D1)  | **VERIFIED** — ready on :8790, no boot errors                                                                                                                                                             |
+| 3   | `GET /` / `/login` / `/pricing`                   | **VERIFIED** — `200`, real renders (`Login \| Tartly`, 14682 bytes)                                                                                                                                       |
+| 4   | `GET /api/health/live`                            | **VERIFIED** — `200`                                                                                                                                                                                      |
+| 5   | `src/lib/cloudflare-bindings.test.ts`             | **VERIFIED** — 3 tests: no binding off-Workers, failed lookup not cached, sqlite adapter factory works                                                                                                    |
+| 6   | `tsc --noEmit` (app) with the D1 code present     | **VERIFIED** — workers-types stays out of the app program                                                                                                                                                 |
+| 7   | `GET /api/health` (database probe)                | **BLOCKED** — `503`, logged: `PrismaClientInitializationError: The Driver Adapter '@prisma/adapter-d1', based on 'sqlite', is not compatible with the provider 'postgres' specified in the Prisma schema` |
+| 8   | Login submission + authenticated dashboard render | **BLOCKED** — depends on 7                                                                                                                                                                                |
+
+### The blocker, precisely
+
+Prisma refuses a `sqlite` driver adapter against a client generated for
+`provider = "postgresql"`. A D1 client must be generated from a SQLite-flavoured
+schema, and `prisma/schema.prisma` uses PostgreSQL-only constructs: native types
+(`@db.VarChar`, `@db.Char`, `@db.Text`, …), enums, `Json`, scalar lists and
+`Unsupported(...)`. So the remaining CF-2 core work is a **D1 schema/client
+translation** (plus the auth/tenancy tables that do not exist in `cf/migrations`
+yet), not more adapter code. Two documented strategies were pre-approved in
+`docs/CLOUDFLARE_MIGRATION_EXECUTION_PROMPT.md` §8: translate the schema for the
+D1 client (Strategy A extensions), or replace the Prisma surface with a D1
+facade (Strategy B). Either is a multi-slice job.
+
+### Decision recorded
+
+- `output: 'standalone'` is **kept** in `next.config.ts` for now. The OpenNext
+  build works with it, and removing it would break the still-present
+  `start-server`/Docker path before the Cloudflare deploy exists. Revisit in
+  CF-6 when the VPS path is deleted.
+- `cf/worker.ts` and the OpenNext worker stay in separate configs until the data
+  layer is fully ported; merging them is a CF-6 step.
+
+---
+
 ## 7. Risks and open items
 
 | Item                                             | Status               | Note                                                                                                                                                                                               |
 | ------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Deploy to a real Cloudflare account              | **BLOCKED**          | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
+| Prisma client for D1 (CF-2)                      | **BLOCKED**          | the generated client declares `provider = "postgres"`; D1 needs a SQLite-flavoured schema/client. See §6.2.                                                                                        |
+| OpenNext app boot on workerd (CF-2)              | **VERIFIED (local)** | `.open-next/worker.js` builds and serves `/`, `/login`, `/pricing`; DB-backed routes wait on the row above.                                                                                        |
 | D1 write volume under real ingest                | **VERIFIED (local)** | 5.70 `rows_written`/event measured locally (`docs/LOAD_TEST.md`); production number **UNVERIFIED** until deploy.                                                                                   |
 | `pnpm gate` on this branch                       | **VERIFIED**         | green locally before commit (format, lint, app+cf typecheck, docs, tests, scripts, secret-scan, audit, build).                                                                                     |
 | Analytics Engine as ClickHouse replacement       | **UNVERIFIED**       | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
