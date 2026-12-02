@@ -77,3 +77,6 @@ yarn-error.log*
 
 # Production worker health heartbeat (local runs)
 scripts/.worker-heartbeat
+
+# Generated Prisma query compiler for D1 (scripts/build-prisma-d1-wasm.mjs)
+/cf/wasm

@@ -72,6 +72,21 @@ export interface WriteResult {
   rowsRead: number;
 }
 
+/**
+ * Timestamps are stored as ISO-8601 text, because that is the representation
+ * Prisma's D1 adapter reads and writes for `DateTime` columns. The same table is
+ * queried by the ingest slice and by the Prisma-backed application, so both must
+ * agree: an epoch-millisecond integer written here would read back as a string
+ * to Prisma, and a range filter would compare a number against a string.
+ *
+ * The generated migration defaults `created_at` to
+ * `strftime('%Y-%m-%dT%H:%M:%fZ','now')`, which produces exactly this format, so
+ * database-defaulted and application-written values sort together as text.
+ */
+export function toIsoTimestamp(ms: number): string {
+  return new Date(ms).toISOString();
+}
+
 function sumMeta(results: D1Result<unknown>[], key: 'rows_written' | 'rows_read'): number {
   return results.reduce((total, result) => total + (result.meta?.[key] ?? 0), 0);
 }
@@ -95,13 +110,13 @@ function visitorStatement(db: D1Database, event: IngestEvent) {
   return db
     .prepare(
       `INSERT INTO visitor (
-         visitor_id, website_id, token, first_session_id, last_session_id,
+         visitor_id, website_id, visitor_token, first_session_id, last_session_id,
          first_seen_at, last_seen_at,
          first_source, first_medium, first_campaign,
          first_referrer_domain, first_referrer_path, first_referrer_query,
-         first_landing_path, first_country, first_device
-       ) VALUES (?1,?2,?3,?4,?4,?5,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14)
-       ON CONFLICT (website_id, token) DO UPDATE SET
+         first_landing_path, first_country, first_device, created_at, updated_at
+       ) VALUES (?1,?2,?3,?4,?4,?5,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?16,?16)
+       ON CONFLICT (website_id, visitor_token) DO UPDATE SET
          last_seen_at = excluded.last_seen_at,
          last_session_id = excluded.last_session_id,
          first_session_id = COALESCE(visitor.first_session_id, excluded.first_session_id),
@@ -142,7 +157,7 @@ function visitorStatement(db: D1Database, event: IngestEvent) {
       event.websiteId,
       event.visitorToken,
       event.sessionId,
-      event.createdAt,
+      toIsoTimestamp(event.createdAt),
       event.firstTouch.source,
       event.firstTouch.medium,
       event.firstTouch.campaign,
@@ -153,6 +168,7 @@ function visitorStatement(db: D1Database, event: IngestEvent) {
       event.country,
       event.device,
       capture,
+      toIsoTimestamp(event.createdAt),
     );
 }
 
@@ -177,7 +193,7 @@ function sessionStatement(db: D1Database, event: IngestEvent) {
       event.country,
       event.region,
       event.city,
-      event.createdAt,
+      toIsoTimestamp(event.createdAt),
     );
 }
 
@@ -198,7 +214,7 @@ function eventStatement(db: D1Database, event: IngestEvent) {
       event.websiteId,
       event.sessionId,
       event.visitorId,
-      event.createdAt,
+      toIsoTimestamp(event.createdAt),
       event.urlPath,
       event.urlQuery,
       event.referrerPath,
@@ -272,6 +288,13 @@ export async function readStats(
   websiteId: string,
   since: number,
 ): Promise<StatsResponse> {
+  // The public signature stays in epoch milliseconds (that is what callers have),
+  // but the comparison is against stored ISO text. Because every timestamp in
+  // the database is written in the same fixed-width ISO-8601 shape, text
+  // ordering is chronological ordering and the `(website_id, created_at)`
+  // indexes stay usable.
+  const sinceIso = toIsoTimestamp(since);
+
   const [totals, byDay, topPaths, firstTouch, lastTouch] = await db.batch([
     db
       .prepare(
@@ -281,16 +304,16 @@ export async function readStats(
          FROM website_event
          WHERE website_id = ?1 AND created_at >= ?2`,
       )
-      .bind(websiteId, since),
+      .bind(websiteId, sinceIso),
     db
       .prepare(
-        `SELECT (created_at / 86400000) AS day, COUNT(*) AS events
+        `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS events
          FROM website_event
          WHERE website_id = ?1 AND created_at >= ?2
          GROUP BY day
          ORDER BY day ASC`,
       )
-      .bind(websiteId, since),
+      .bind(websiteId, sinceIso),
     db
       .prepare(
         `SELECT url_path AS path, COUNT(*) AS events
@@ -300,7 +323,7 @@ export async function readStats(
          ORDER BY events DESC
          LIMIT 50`,
       )
-      .bind(websiteId, since),
+      .bind(websiteId, sinceIso),
     // First touch: the visitor row records the acquisition that created it.
     db
       .prepare(
@@ -311,7 +334,7 @@ export async function readStats(
          ORDER BY visitors DESC
          LIMIT 20`,
       )
-      .bind(websiteId, since),
+      .bind(websiteId, sinceIso),
     // Last touch: the newest event per session that carried acquisition data
     // (`utm_source` or a referrer domain). Sessions with no such event are
     // "direct". This mirrors the "last non-direct touch" rule in
@@ -335,7 +358,7 @@ export async function readStats(
          ORDER BY sessions DESC
          LIMIT 20`,
       )
-      .bind(websiteId, since),
+      .bind(websiteId, sinceIso),
   ]);
 
   const totalRow = totals.results[0] as

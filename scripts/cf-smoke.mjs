@@ -384,7 +384,7 @@ try {
     );
     check(
       'visitor token never stores the raw IP',
-      !String(visitorRow?.token || '').includes('198.51.100.23'),
+      !String(visitorRow?.visitor_token || '').includes('198.51.100.23'),
     );
 
     // A later, different campaign must NOT rewrite first touch.

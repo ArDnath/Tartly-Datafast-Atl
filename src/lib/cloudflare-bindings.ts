@@ -36,6 +36,21 @@ interface CloudflareContextLike {
 let d1Binding: D1Like | null = null;
 
 /**
+ * Key the generated D1 client reads to obtain an already-compiled query
+ * compiler module.
+ *
+ * Workers forbid runtime WASM compilation: on this repo's workerd,
+ * `new WebAssembly.Module`, `WebAssembly.compile` and `WebAssembly.instantiate`
+ * on a byte array all fail with "Wasm code generation disallowed by embedder".
+ * A statically imported `.wasm` (compiled by the `CompiledWasm` rule in
+ * `wrangler.app.jsonc`) instantiates fine, so `scripts/cf-app-postbuild.mjs`
+ * imports the module in the worker entrypoint and publishes it under this
+ * symbol. `scripts/build-prisma-d1-schema.mjs` rewrites the generated client's
+ * loader to read it, falling back to the original base64 path on Node.
+ */
+export const QUERY_COMPILER_WASM_SYMBOL = Symbol.for('prisma.d1.queryCompilerWasm');
+
+/**
  * The D1 binding from the current Cloudflare context, or null off-Workers.
  *
  * A failed lookup is NOT cached: `getCloudflareContext()` only has a value

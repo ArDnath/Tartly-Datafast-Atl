@@ -22,6 +22,12 @@
   // Static assets produced by the OpenNext build.
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
 
+  // Prisma's SQLite query compiler is a WASM module and Workers cannot compile
+  // WASM at runtime. `scripts/cf-app-postbuild.mjs` (part of `pnpm cf:app:build`)
+  // copies it next to the worker and imports it statically; this rule compiles
+  // it at deploy time. See docs/architecture/CLOUDFLARE_MIGRATION.md §6.3.
+  "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"] }],
+
   "d1_databases": [
     {
       "binding": "DB",

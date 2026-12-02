@@ -1,0 +1,1467 @@
+// ---------------------------------------------------------------------------
+// GENERATED FILE - do not edit. Derived from prisma/schema.prisma by
+// scripts/build-prisma-d1-schema.mjs. The only differences are the provider
+// (sqlite), the removed native type attributes and the client output directory.
+// ---------------------------------------------------------------------------
+generator client {
+  provider   = "prisma-client"
+  output     = "../src/generated/prisma-d1"
+  engineType = "client"
+}
+
+datasource db {
+  provider     = "sqlite"
+  relationMode = "prisma"
+}
+
+model OssInstallationIdentity {
+  key       String   @id
+  id        String   @unique @map("installation_id")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("oss_installation_identity")
+}
+
+model Workspace {
+  id                    String    @id() @default(uuid()) @map("workspace_id")
+  name                  String
+  slug                  String    @unique
+  logoUrl               String?   @map("logo_url")
+  ownerId               String    @map("owner_id")
+  planId                String?   @map("plan_id")
+  subscriptionStatus    String    @default("incomplete") @map("subscription_status")
+  createdAt             DateTime? @default(now()) @map("created_at")
+  updatedAt             DateTime? @updatedAt @map("updated_at")
+  deletedAt             DateTime? @map("deleted_at")
+  suspendedAt           DateTime? @map("suspended_at")
+  suspensionReason      String?   @map("suspension_reason")
+  setupEventsCount      Int       @default(0) @map("setup_events_count")
+  onboardingCompletedAt DateTime? @map("onboarding_completed_at")
+
+  owner                User                        @relation("WorkspaceOwner", fields: [ownerId], references: [id])
+  memberships          WorkspaceMembership[]
+  invitations          WorkspaceInvitation[]
+  websites             Website[]
+  usagePeriods         UsagePeriod[]
+  billingCustomer      BillingCustomer?
+  platformSubscription PlatformSubscription?
+  billingInvoices      BillingInvoice[]
+  billingChanges       BillingSubscriptionChange[]
+  addOns               WorkspaceAddOn[]
+
+  @@index([ownerId])
+  @@index([createdAt])
+  @@index([suspendedAt])
+  @@map("workspace")
+}
+
+/// Platform billing (context A): we charge our customers for RevenueLens.
+/// This is deliberately separate from `PaymentProviderConnection`,
+/// `Payment`, and `Subscription`, which are analytics integrations for the
+/// customer's own revenue (context B).
+model BillingCustomer {
+  id                 String   @id() @default(uuid()) @map("billing_customer_id")
+  workspaceId        String   @unique @map("workspace_id")
+  providerName       String   @map("provider_name")
+  providerCustomerId String   @map("provider_customer_id")
+  email              String
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([providerName, providerCustomerId])
+  @@map("billing_customer")
+}
+
+/// One platform subscription per workspace. The provider subscription ID is
+/// unique per provider so a webhook can resolve the tenant without trusting
+/// body metadata.
+model PlatformSubscription {
+  id                     String    @id() @default(uuid()) @map("platform_subscription_id")
+  workspaceId            String    @unique @map("workspace_id")
+  providerName           String    @map("provider_name")
+  providerSubscriptionId String    @map("provider_subscription_id")
+  providerCustomerId     String    @map("provider_customer_id")
+  planId                 String    @map("plan_id")
+  productId              String?   @map("product_id")
+  /// Purchased traffic tier. Null means the plan default (migration-safe for
+  /// subscriptions created before tier-specific products existed).
+  trafficTierIndex       Int?      @map("traffic_tier_index")
+  interval               String    @default("monthly")
+  lifecycleStatus        String    @map("lifecycle_status")
+  providerStatus         String    @map("provider_status")
+  currency               String    @default("USD")
+  amountCents            Int       @default(0) @map("amount_cents")
+  currentPeriodStart     DateTime? @map("current_period_start")
+  currentPeriodEnd       DateTime? @map("current_period_end")
+  cancelAtPeriodEnd      Boolean   @default(false) @map("cancel_at_period_end")
+  canceledAt             DateTime? @map("canceled_at")
+  endedAt                DateTime? @map("ended_at")
+  /// Dodo emits `subscription.active` when the mandate is authorised, before
+  /// the first charge settles. Paid access waits for a provider payment event.
+  paymentConfirmedAt     DateTime? @map("payment_confirmed_at")
+  /// Provider grace deadline for `past_due`. Without it, access is not granted
+  /// indefinitely on a stale past-due snapshot.
+  pastDueEndsAt          DateTime? @map("past_due_ends_at")
+  trialEnd               DateTime? @map("trial_end")
+  lastEventType          String?   @map("last_event_type")
+  lastEventAt            DateTime  @map("last_event_at")
+  lastEventPriority      Int       @default(0) @map("last_event_priority")
+  metadata               Json?
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId, lifecycleStatus])
+  @@index([providerName, providerCustomerId])
+  @@index([currentPeriodEnd])
+  @@map("platform_subscription")
+}
+
+/// Raw provider webhook bookkeeping. `provider_event_id` is unique, so a
+/// replayed delivery is acknowledged without being applied twice.
+model BillingEvent {
+  id               String    @id() @default(uuid()) @map("billing_event_id")
+  providerName     String    @map("provider_name")
+  providerEventId  String    @unique @map("provider_event_id")
+  eventType        String    @map("event_type")
+  workspaceId      String?   @map("workspace_id")
+  eventAt          DateTime  @map("event_at")
+  payload          Json
+  processingStatus String    @default("received") @map("processing_status")
+  errorMessage     String?   @map("error_message")
+  receivedAt       DateTime  @default(now()) @map("received_at")
+  processedAt      DateTime? @map("processed_at")
+
+  @@index([providerName, eventType])
+  @@index([workspaceId, receivedAt])
+  @@index([receivedAt])
+  @@map("billing_event")
+}
+
+/// Only invoices the provider actually issued are stored. No invoice is
+/// invented for a pending checkout or a failed charge.
+model BillingInvoice {
+  id                String    @id() @default(uuid()) @map("billing_invoice_id")
+  workspaceId       String    @map("workspace_id")
+  providerName      String    @map("provider_name")
+  providerInvoiceId      String    @map("provider_invoice_id")
+  providerPaymentId      String?   @map("provider_payment_id")
+  /// Links a provider-confirmed payment to the subscription it paid for, so a
+  /// payment webhook that arrives first can still confirm a later snapshot.
+  providerSubscriptionId String?   @map("provider_subscription_id")
+  status                 String
+  currency          String    @default("USD")
+  amountCents       Int       @default(0) @map("amount_cents")
+  periodStart       DateTime? @map("period_start")
+  periodEnd         DateTime? @map("period_end")
+  issuedAt          DateTime  @map("issued_at")
+  paidAt            DateTime? @map("paid_at")
+  hostedUrl         String?   @map("hosted_url")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([providerName, providerInvoiceId])
+  @@index([workspaceId, issuedAt])
+  @@index([providerName, providerSubscriptionId, paidAt])
+  @@map("billing_invoice")
+}
+
+/// Audit trail for plan changes. The provider remains the source of truth for
+/// the subscription itself; this records who asked for what and when.
+model BillingSubscriptionChange {
+  id          String    @id() @default(uuid()) @map("billing_subscription_change_id")
+  workspaceId String    @map("workspace_id")
+  fromPlanId  String?   @map("from_plan_id")
+  toPlanId    String    @map("to_plan_id")
+  changeType  String    @map("change_type")
+  requestedBy String?   @map("requested_by")
+  effectiveAt DateTime? @map("effective_at")
+  createdAt   DateTime  @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@index([workspaceId, createdAt])
+  @@map("billing_subscription_change")
+}
+
+/// Monthly capacity add-ons owned by one lifetime workspace. One active row
+/// per add-on type; cancellation flips status instead of deleting history.
+model WorkspaceAddOn {
+  id                   String    @id() @default(uuid()) @map("workspace_addon_id")
+  workspaceId          String    @map("workspace_id")
+  addOnId              String    @map("add_on_id")
+  providerName         String    @map("provider_name")
+  providerSubscriptionId String? @map("provider_subscription_id")
+  productId            String    @map("product_id")
+  status               String    @default("active")
+  amountCents          Int       @map("amount_cents")
+  currency             String    @default("USD")
+  purchasedAt          DateTime  @default(now()) @map("purchased_at")
+  cancelledAt          DateTime? @map("cancelled_at")
+  lastEventAt          DateTime  @default(now()) @map("last_event_at")
+  lastEventPriority    Int       @default(0) @map("last_event_priority")
+  createdAt            DateTime  @default(now()) @map("created_at")
+  updatedAt            DateTime  @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+
+  @@unique([workspaceId, addOnId])
+  @@index([workspaceId, status])
+  @@index([providerName, providerSubscriptionId])
+  @@map("workspace_addon")
+}
+
+/// Monthly billable usage for one workspace. The DB row is the source of
+/// truth; caches and dashboards are display-only.
+model UsagePeriod {
+  id                  String    @id() @default(uuid()) @map("usage_period_id")
+  workspaceId         String    @map("workspace_id")
+  periodStart         DateTime  @map("period_start")
+  periodEnd           DateTime  @map("period_end")
+  eventsCount         Int       @default(0) @map("events_count")
+  replaySessionsCount Int       @default(0) @map("replay_sessions_count")
+  warningNotifiedAt   DateTime? @map("warning_notified_at")
+  limitNotifiedAt     DateTime? @map("limit_notified_at")
+  createdAt           DateTime? @default(now()) @map("created_at")
+  updatedAt           DateTime? @updatedAt @map("updated_at")
+
+  workspace      Workspace            @relation(fields: [workspaceId], references: [id])
+  replaySessions UsageReplaySession[]
+
+  @@unique([workspaceId, periodStart])
+  @@index([workspaceId, periodEnd])
+  @@map("usage_period")
+}
+
+/// Replay sessions are metered once per workspace per billing period. The
+/// unique key makes retries and duplicate chunks idempotent.
+model UsageReplaySession {
+  id            String   @id() @default(uuid()) @map("usage_replay_session_id")
+  usagePeriodId String   @map("usage_period_id")
+  websiteId     String   @map("website_id")
+  sessionId     String   @map("session_id")
+  createdAt     DateTime @default(now()) @map("created_at")
+
+  usagePeriod UsagePeriod @relation(fields: [usagePeriodId], references: [id])
+
+  @@unique([usagePeriodId, sessionId])
+  @@index([usagePeriodId])
+  @@map("usage_replay_session")
+}
+
+model WorkspaceMembership {
+  id          String    @id() @default(uuid()) @map("workspace_membership_id")
+  workspaceId String    @map("workspace_id")
+  userId      String    @map("user_id")
+  role        String
+  createdAt   DateTime? @default(now()) @map("created_at")
+  updatedAt   DateTime? @updatedAt @map("updated_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  user      User      @relation(fields: [userId], references: [id])
+
+  @@unique([workspaceId, userId])
+  @@index([workspaceId])
+  @@index([userId])
+  @@map("workspace_membership")
+}
+
+model WorkspaceInvitation {
+  id                  String    @id() @default(uuid()) @map("workspace_invitation_id")
+  workspaceId         String    @map("workspace_id")
+  email               String
+  role                String
+  invitationTokenHash String    @map("invitation_token_hash")
+  invitedBy           String?   @map("invited_by")
+  expiresAt           DateTime  @map("expires_at")
+  acceptedAt          DateTime? @map("accepted_at")
+  createdAt           DateTime? @default(now()) @map("created_at")
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id])
+  inviter   User?     @relation("WorkspaceInviter", fields: [invitedBy], references: [id])
+
+  @@unique([workspaceId, email])
+  @@index([workspaceId])
+  @@index([invitationTokenHash])
+  @@index([expiresAt])
+  @@map("workspace_invitation")
+}
+
+model User {
+  id               String    @id() @map("user_id")
+  username         String    @unique
+  password         String?
+  googleId         String?   @unique @map("google_id")
+  role             String    @map("role")
+  logoUrl          String?   @map("logo_url")
+  displayName      String?   @map("display_name")
+  emailVerifiedAt  DateTime? @map("email_verified_at")
+  createdAt        DateTime? @default(now()) @map("created_at")
+  updatedAt        DateTime? @updatedAt @map("updated_at")
+  deletedAt        DateTime? @map("deleted_at")
+  suspendedAt      DateTime? @map("suspended_at")
+  suspensionReason String?   @map("suspension_reason")
+
+  websites                Website[]                @relation("user")
+  createdBy               Website[]                @relation("createUser")
+  links                   Link[]                   @relation("user")
+  pixels                  Pixel[]                  @relation("user")
+  teams                   TeamUser[]
+  websiteMemberships      WebsiteMember[]          @relation("websiteMemberUser")
+  websiteInvites          WebsiteMember[]          @relation("websiteMemberInviter")
+  reports                 Report[]
+  boards                  Board[]                  @relation("user")
+  apiKeys                 ApiKey[]
+  auditEvents             AuditEvent[]
+  ownedWorkspaces         Workspace[]              @relation("WorkspaceOwner")
+  workspaceMemberships    WorkspaceMembership[]
+  workspaceInvites        WorkspaceInvitation[]    @relation("WorkspaceInviter")
+  authSessions            AuthSession[]
+  emailVerificationTokens EmailVerificationToken[]
+  passwordResetTokens     PasswordResetToken[]
+
+  @@index([suspendedAt])
+  @@map("user")
+}
+
+model AuthSession {
+  id         String    @id() @default(uuid()) @map("auth_session_id")
+  userId     String    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  ipHash     String?   @map("ip_hash")
+  userAgent  String?   @map("user_agent")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("auth_session")
+}
+
+model EmailVerificationToken {
+  id         String    @id() @default(uuid()) @map("email_verification_id")
+  userId     String    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("email_verification_token")
+}
+
+model PasswordResetToken {
+  id         String    @id() @default(uuid()) @map("password_reset_id")
+  userId     String    @map("user_id")
+  tokenHash  String    @unique @map("token_hash")
+  expiresAt  DateTime  @map("expires_at")
+  consumedAt DateTime? @map("consumed_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([userId])
+  @@index([expiresAt])
+  @@map("password_reset_token")
+}
+
+model RateLimitBucket {
+  key         String   @id
+  windowStart DateTime @map("window_start")
+  count       Int      @default(0)
+  expiresAt   DateTime @map("expires_at")
+
+  @@index([expiresAt])
+  @@map("rate_limit_bucket")
+}
+
+model Session {
+  id         String    @id() @map("session_id")
+  websiteId  String    @map("website_id")
+  visitorId  String?   @map("visitor_id")
+  browser    String?
+  os         String?
+  device     String?
+  screen     String?
+  language   String?
+  country    String?
+  region     String?
+  city       String?
+  distinctId String?   @map("distinct_id")
+  createdAt  DateTime? @default(now()) @map("created_at")
+
+  websiteEvents       WebsiteEvent[]
+  sessionData         SessionData[]
+  revenue             Revenue[]
+  firstVisitors       Visitor[]               @relation("VisitorFirstSession")
+  lastVisitors        Visitor[]               @relation("VisitorLastSession")
+  identityLinks       VisitorIdentityLink[]
+  payments            Payment[]
+  detectionEvents     PaymentDetectionEvent[]
+  paymentMatches      PaymentMatch[]
+  paymentAttributions PaymentAttribution[]
+  subscriptions       Subscription[]
+  visitor             Visitor?                @relation("VisitorSessions", fields: [visitorId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  sessionReplays      SessionReplay[]
+  savedReplay         SessionReplaySaved?
+
+  @@index([createdAt])
+  @@index([websiteId])
+  @@index([websiteId, visitorId])
+  @@index([visitorId])
+  @@index([websiteId, createdAt])
+  @@index([websiteId, createdAt, browser])
+  @@index([websiteId, createdAt, os])
+  @@index([websiteId, createdAt, device])
+  @@index([websiteId, createdAt, screen])
+  @@index([websiteId, createdAt, language])
+  @@index([websiteId, createdAt, country])
+  @@index([websiteId, createdAt, region])
+  @@index([websiteId, createdAt, city])
+  @@map("session")
+}
+
+model Website {
+  id          String    @id() @map("website_id")
+  name        String
+  domain      String?
+  resetAt     DateTime? @map("reset_at")
+  userId      String?   @map("user_id")
+  teamId      String?   @map("team_id")
+  workspaceId String?   @map("workspace_id")
+  createdBy   String?   @map("created_by")
+  createdAt   DateTime? @default(now()) @map("created_at")
+  updatedAt   DateTime? @updatedAt @map("updated_at")
+  deletedAt   DateTime? @map("deleted_at")
+
+  replayEnabled Boolean @default(false) @map("replay_enabled")
+  replayConfig  Json?   @map("replay_config")
+
+  user                   User?                       @relation("user", fields: [userId], references: [id])
+  createUser             User?                       @relation("createUser", fields: [createdBy], references: [id])
+  team                   Team?                       @relation(fields: [teamId], references: [id])
+  workspace              Workspace?                  @relation(fields: [workspaceId], references: [id])
+  members                WebsiteMember[]
+  eventData              EventData[]
+  attributionConfig      WebsiteAttributionConfig?
+  attributionDomains     WebsiteDomain[]
+  visitors               Visitor[]
+  customerIdentities     CustomerIdentity[]
+  visitorIdentityLinks   VisitorIdentityLink[]
+  providerConnections    PaymentProviderConnection[]
+  providerEvents         ProviderEvent[]
+  payments               Payment[]
+  subscriptions          Subscription[]
+  paymentDetectionEvents PaymentDetectionEvent[]
+  refunds                Refund[]
+  paymentDisputes        PaymentDispute[]
+  paymentMatches         PaymentMatch[]
+  paymentAttributions    PaymentAttribution[]
+  attributionJobs        AttributionJob[]
+  imports                WebsiteImport[]
+  historicalMetrics      WebsiteHistoricalMetric[]
+  apiKeys                ApiKey[]
+  auditEvents            AuditEvent[]
+  reports                Report[]
+  revenue                Revenue[]
+  segments               Segment[]
+  sessionData            SessionData[]
+  sessionReplays         SessionReplay[]
+  sessionReplaysSaved    SessionReplaySaved[]
+
+  @@index([userId])
+  @@index([teamId])
+  @@index([workspaceId])
+  @@index([createdAt])
+  @@index([createdBy])
+  @@map("website")
+}
+
+model WebsiteImport {
+  id                     String    @id() @map("website_import_id")
+  websiteId              String    @map("website_id")
+  source                 String
+  kind                   String    @default("raw")
+  format                 String?
+  status                 String    @default("processing")
+  fileName               String    @map("file_name")
+  fileChecksum           String    @map("file_checksum")
+  dataStartAt            DateTime? @map("data_start_at")
+  dataEndAt              DateTime? @map("data_end_at")
+  importedSessionCount   Int       @default(0) @map("imported_session_count")
+  importedEventCount     Int       @default(0) @map("imported_event_count")
+  importedEventDataCount Int       @default(0) @map("imported_event_data_count")
+  importedRevenueCount   Int       @default(0) @map("imported_revenue_count")
+  importedMetricCount    Int       @default(0) @map("imported_metric_count")
+  metadata               Json?
+  error                  String?
+  completedAt            DateTime? @map("completed_at")
+  createdAt              DateTime? @default(now()) @map("created_at")
+  updatedAt              DateTime? @updatedAt @map("updated_at")
+
+  website           Website                   @relation(fields: [websiteId], references: [id])
+  historicalMetrics WebsiteHistoricalMetric[]
+
+  @@unique([websiteId, source, fileChecksum])
+  @@index([websiteId, createdAt])
+  @@index([websiteId, source])
+  @@map("website_import")
+}
+
+model WebsiteHistoricalMetric {
+  id              String   @id() @map("website_historical_metric_id")
+  websiteId       String   @map("website_id")
+  websiteImportId String   @map("website_import_id")
+  source          String
+  metricDate      DateTime @map("metric_date")
+  dimension       String
+  dimensionValue  String   @default("") @map("dimension_value")
+  visitors        Int      @default(0)
+  pageviews       Int      @default(0)
+  visits          Int      @default(0)
+  events          Int      @default(0)
+  bounceRate      Decimal? @map("bounce_rate")
+  visitDuration   Int?     @map("visit_duration")
+  revenue         Decimal?
+  currency        String?
+  metadata        Json?
+  createdAt       DateTime @default(now()) @map("created_at")
+
+  website Website       @relation(fields: [websiteId], references: [id])
+  import  WebsiteImport @relation(fields: [websiteImportId], references: [id], onDelete: Cascade)
+
+  @@unique([websiteImportId, metricDate, dimension, dimensionValue])
+  @@index([websiteId, metricDate])
+  @@index([websiteId, dimension, metricDate])
+  @@map("website_historical_metric")
+}
+
+model WebsiteEvent {
+  id             String    @id() @map("event_id")
+  websiteId      String    @map("website_id")
+  visitorId      String?   @map("visitor_id")
+  sessionId      String    @map("session_id")
+  createdAt      DateTime? @default(now()) @map("created_at")
+  urlPath        String    @map("url_path")
+  urlQuery       String?   @map("url_query")
+  utmSource      String?   @map("utm_source")
+  utmMedium      String?   @map("utm_medium")
+  utmCampaign    String?   @map("utm_campaign")
+  utmContent     String?   @map("utm_content")
+  utmTerm        String?   @map("utm_term")
+  referrerPath   String?   @map("referrer_path")
+  referrerQuery  String?   @map("referrer_query")
+  referrerDomain String?   @map("referrer_domain")
+  pageTitle      String?   @map("page_title")
+  gclid          String?
+  gclsrc         String?
+  wbraid         String?
+  gbraid         String?
+  fbclid         String?
+  msclkid        String?
+  ttclid         String?
+  lifatid        String?   @map("li_fat_id")
+  twclid         String?
+  eventType      Int       @default(1) @map("event_type")
+  eventName      String?   @map("event_name")
+  tag            String?
+  hostname       String?
+  lcp            Decimal?
+  inp            Decimal?
+  cls            Decimal?
+  fcp            Decimal?
+  ttfb           Decimal?
+
+  eventData              EventData[]
+  paymentDetectionEvents PaymentDetectionEvent[]
+  paymentAttributions    PaymentAttribution[]
+  session                Session                 @relation(fields: [sessionId], references: [id])
+  visitor                Visitor?                @relation(fields: [visitorId], references: [id], onDelete: SetNull)
+
+  @@index([createdAt])
+  @@index([sessionId])
+  @@index([visitorId])
+  @@index([websiteId])
+  @@index([websiteId, createdAt])
+  @@index([websiteId, createdAt, urlPath])
+  @@index([websiteId, createdAt, urlQuery])
+  @@index([websiteId, createdAt, referrerDomain])
+  @@index([websiteId, createdAt, pageTitle])
+  @@index([websiteId, createdAt, eventName])
+  @@index([websiteId, createdAt, tag])
+  @@index([websiteId, sessionId, createdAt])
+  @@index([websiteId, visitorId, createdAt])
+  @@index([websiteId, createdAt, hostname])
+  @@map("website_event")
+}
+
+model EventData {
+  id             String    @id() @map("event_data_id")
+  websiteId      String    @map("website_id")
+  websiteEventId String    @map("website_event_id")
+  dataKey        String    @map("data_key")
+  stringValue    String?   @map("string_value")
+  numberValue    Decimal?  @map("number_value")
+  dateValue      DateTime? @map("date_value")
+  dataType       Int       @map("data_type")
+  createdAt      DateTime? @default(now()) @map("created_at")
+
+  website      Website      @relation(fields: [websiteId], references: [id])
+  websiteEvent WebsiteEvent @relation(fields: [websiteEventId], references: [id])
+
+  @@index([createdAt])
+  @@index([websiteId])
+  @@index([websiteEventId])
+  @@index([websiteId, createdAt])
+  @@index([websiteId, createdAt, dataKey])
+  @@map("event_data")
+}
+
+model SessionData {
+  id          String    @id() @map("session_data_id")
+  websiteId   String    @map("website_id")
+  sessionId   String    @map("session_id")
+  dataKey     String    @map("data_key")
+  stringValue String?   @map("string_value")
+  numberValue Decimal?  @map("number_value")
+  dateValue   DateTime? @map("date_value")
+  dataType    Int       @map("data_type")
+  distinctId  String?   @map("distinct_id")
+  createdAt   DateTime? @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+  session Session @relation(fields: [sessionId], references: [id])
+
+  @@unique([sessionId, dataKey])
+  @@index([createdAt])
+  @@index([websiteId])
+  @@index([sessionId])
+  @@index([sessionId, createdAt])
+  @@index([websiteId, createdAt, dataKey])
+  @@map("session_data")
+}
+
+model Team {
+  id         String    @id() @map("team_id")
+  name       String
+  accessCode String?   @unique @map("access_code")
+  logoUrl    String?   @map("logo_url")
+  createdAt  DateTime? @default(now()) @map("created_at")
+  updatedAt  DateTime? @updatedAt @map("updated_at")
+  deletedAt  DateTime? @map("deleted_at")
+
+  websites    Website[]
+  members     TeamUser[]
+  links       Link[]
+  pixels      Pixel[]
+  boards      Board[]
+  apiKeys     ApiKey[]
+  auditEvents AuditEvent[]
+
+  @@index([accessCode])
+  @@map("team")
+}
+
+model TeamUser {
+  id        String    @id() @map("team_user_id")
+  teamId    String    @map("team_id")
+  userId    String    @map("user_id")
+  role      String
+  createdAt DateTime? @default(now()) @map("created_at")
+  updatedAt DateTime? @updatedAt @map("updated_at")
+
+  team Team @relation(fields: [teamId], references: [id])
+  user User @relation(fields: [userId], references: [id])
+
+  @@index([teamId])
+  @@index([userId])
+  @@map("team_user")
+}
+
+model WebsiteMember {
+  id              String   @id() @default(uuid()) @map("website_member_id")
+  websiteId       String   @map("website_id")
+  userId          String?  @map("user_id")
+  username        String
+  role            String
+  invitedByUserId String?  @map("invited_by_user_id")
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+
+  website   Website @relation(fields: [websiteId], references: [id])
+  user      User?   @relation("websiteMemberUser", fields: [userId], references: [id])
+  invitedBy User?   @relation("websiteMemberInviter", fields: [invitedByUserId], references: [id])
+
+  @@unique([websiteId, username])
+  @@index([websiteId])
+  @@index([userId])
+  @@index([username])
+  @@index([invitedByUserId])
+  @@map("website_member")
+}
+
+model Report {
+  id          String    @id() @map("report_id")
+  userId      String    @map("user_id")
+  websiteId   String    @map("website_id")
+  type        String
+  name        String
+  description String
+  parameters  Json
+  createdAt   DateTime? @default(now()) @map("created_at")
+  updatedAt   DateTime? @updatedAt @map("updated_at")
+
+  user    User    @relation(fields: [userId], references: [id])
+  website Website @relation(fields: [websiteId], references: [id])
+
+  @@index([userId])
+  @@index([websiteId])
+  @@index([type])
+  @@index([name])
+  @@map("report")
+}
+
+model Segment {
+  id         String    @id() @map("segment_id")
+  websiteId  String    @map("website_id")
+  type       String
+  name       String
+  parameters Json
+  createdAt  DateTime? @default(now()) @map("created_at")
+  updatedAt  DateTime? @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+
+  @@index([websiteId])
+  @@map("segment")
+}
+
+model Revenue {
+  id        String    @id() @map("revenue_id")
+  websiteId String    @map("website_id")
+  sessionId String    @map("session_id")
+  eventId   String    @map("event_id")
+  eventName String    @map("event_name")
+  currency  String
+  revenue   Decimal?
+  createdAt DateTime? @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+  session Session @relation(fields: [sessionId], references: [id])
+
+  @@index([websiteId])
+  @@index([sessionId])
+  @@index([websiteId, createdAt])
+  @@index([websiteId, sessionId, createdAt])
+  @@map("revenue")
+}
+
+model Link {
+  id        String    @id() @map("link_id")
+  name      String
+  url       String
+  slug      String    @unique()
+  userId    String?   @map("user_id")
+  teamId    String?   @map("team_id")
+  createdAt DateTime? @default(now()) @map("created_at")
+  updatedAt DateTime? @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user User? @relation("user", fields: [userId], references: [id])
+  team Team? @relation(fields: [teamId], references: [id])
+
+  @@index([slug])
+  @@index([userId])
+  @@index([teamId])
+  @@index([createdAt])
+  @@map("link")
+}
+
+model Pixel {
+  id        String    @id() @map("pixel_id")
+  name      String
+  slug      String    @unique()
+  userId    String?   @map("user_id")
+  teamId    String?   @map("team_id")
+  createdAt DateTime? @default(now()) @map("created_at")
+  updatedAt DateTime? @updatedAt @map("updated_at")
+  deletedAt DateTime? @map("deleted_at")
+
+  user User? @relation("user", fields: [userId], references: [id])
+  team Team? @relation(fields: [teamId], references: [id])
+
+  @@index([slug])
+  @@index([userId])
+  @@index([teamId])
+  @@index([createdAt])
+  @@map("pixel")
+}
+
+model Board {
+  id          String    @id() @map("board_id")
+  type        String
+  name        String
+  description String
+  parameters  Json
+  userId      String?   @map("user_id")
+  teamId      String?   @map("team_id")
+  createdAt   DateTime? @default(now()) @map("created_at")
+  updatedAt   DateTime? @updatedAt @map("updated_at")
+
+  user User? @relation("user", fields: [userId], references: [id])
+  team Team? @relation(fields: [teamId], references: [id])
+
+  @@index([userId])
+  @@index([teamId])
+  @@index([createdAt])
+  @@map("board")
+}
+
+model Share {
+  id         String    @id() @map("share_id")
+  entityId   String    @map("entity_id")
+  name       String
+  shareType  Int       @map("share_type")
+  slug       String    @unique()
+  parameters Json
+  expiresAt  DateTime? @map("expires_at")
+  createdAt  DateTime? @default(now()) @map("created_at")
+  updatedAt  DateTime? @updatedAt @map("updated_at")
+
+  @@index([entityId])
+  @@index([expiresAt])
+  @@map("share")
+}
+
+model SessionReplay {
+  id         String    @id() @map("replay_id")
+  websiteId  String    @map("website_id")
+  sessionId  String    @map("session_id")
+  chunkIndex Int       @map("chunk_index")
+  events     Bytes     @map("events")
+  eventCount Int       @map("event_count")
+  startedAt  DateTime  @map("started_at")
+  endedAt    DateTime  @map("ended_at")
+  createdAt  DateTime? @default(now()) @map("created_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId])
+  @@index([sessionId])
+  @@index([websiteId, sessionId])
+  @@index([websiteId, createdAt])
+  @@unique([sessionId, chunkIndex])
+  @@index([sessionId, chunkIndex])
+  @@map("session_replay")
+}
+
+model SessionReplaySaved {
+  id        String    @id() @map("saved_replay_id")
+  name      String
+  websiteId String    @map("website_id")
+  sessionId String    @unique @map("session_id")
+  createdAt DateTime? @default(now()) @map("created_at")
+  updatedAt DateTime? @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+  session Session @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+
+  @@index([websiteId])
+  @@index([sessionId])
+  @@index([websiteId, createdAt])
+  @@map("session_replay_saved")
+}
+
+model WebsiteAttributionConfig {
+  id                         String    @id() @default(uuid()) @map("config_id")
+  websiteId                  String    @unique @map("website_id")
+  defaultCurrency            String    @default("USD") @map("default_currency")
+  currencyChangedAt          DateTime? @map("currency_changed_at")
+  timezone                   String    @default("UTC")
+  attributionModelDefault    String    @default("first_touch") @map("attribution_model_default")
+  enablePaymentUrlDetection  Boolean   @default(true) @map("enable_payment_url_detection")
+  enableCrossDomainTracking  Boolean   @default(true) @map("enable_cross_domain_tracking")
+  enableExternalLinkTracking Boolean   @default(true) @map("enable_external_link_tracking")
+  enableScrollTracking       Boolean   @default(false) @map("enable_scroll_tracking")
+  enableAttentionTracking    Boolean   @default(false) @map("enable_attention_tracking")
+  botFilteringMode           String    @default("standard") @map("bot_filtering_mode")
+  internalTrafficRules       Json?     @map("internal_traffic_rules")
+  ignoredQueryParams         Json?     @map("ignored_query_params")
+  createdAt                  DateTime  @default(now()) @map("created_at")
+  updatedAt                  DateTime  @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+
+  @@map("website_attribution_config")
+}
+
+model WebsiteDomain {
+  id                 String   @id() @default(uuid()) @map("domain_id")
+  websiteId          String   @map("website_id")
+  hostname           String
+  domainType         String   @default("primary") @map("domain_type")
+  verificationStatus String   @default("pending") @map("verification_status")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  website Website @relation(fields: [websiteId], references: [id])
+
+  @@unique([websiteId, hostname])
+  @@index([websiteId])
+  @@map("website_domain")
+}
+
+model Visitor {
+  id                  String   @id() @default(uuid()) @map("visitor_id")
+  websiteId           String   @map("website_id")
+  token               String   @map("visitor_token")
+  firstSessionId      String?  @map("first_session_id")
+  lastSessionId       String?  @map("last_session_id")
+  firstSeenAt         DateTime @map("first_seen_at")
+  lastSeenAt          DateTime @map("last_seen_at")
+  firstSource         String?  @map("first_source")
+  firstMedium         String?  @map("first_medium")
+  firstCampaign       String?  @map("first_campaign")
+  firstReferrerDomain String?  @map("first_referrer_domain")
+  firstReferrerPath   String?  @map("first_referrer_path")
+  firstReferrerQuery  String?  @map("first_referrer_query")
+  firstLandingPath    String?  @map("first_landing_path")
+  firstCountry        String?  @map("first_country")
+  firstDevice         String?  @map("first_device")
+  createdAt           DateTime @default(now()) @map("created_at")
+  updatedAt           DateTime @updatedAt @map("updated_at")
+
+  website            Website                 @relation(fields: [websiteId], references: [id])
+  firstSession       Session?                @relation("VisitorFirstSession", fields: [firstSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  lastSession        Session?                @relation("VisitorLastSession", fields: [lastSessionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  identityLinks      VisitorIdentityLink[]
+  paymentMatches     PaymentMatch[]
+  paymentAttribution PaymentAttribution[]
+  payments           Payment[]
+  detectionEvents    PaymentDetectionEvent[]
+  subscriptions      Subscription[]
+  sessions           Session[]               @relation("VisitorSessions")
+  websiteEvents      WebsiteEvent[]
+
+  @@unique([websiteId, token])
+  @@index([websiteId, firstSeenAt])
+  @@index([websiteId, lastSeenAt])
+  @@index([websiteId, firstSource])
+  @@index([websiteId, firstCampaign])
+  @@index([websiteId, firstReferrerDomain])
+  @@index([websiteId, firstReferrerPath])
+  @@index([firstSessionId])
+  @@index([lastSessionId])
+  @@map("visitor")
+}
+
+model CustomerIdentity {
+  id                 String    @id() @default(uuid()) @map("customer_identity_id")
+  websiteId          String    @map("website_id")
+  externalCustomerId String?   @map("external_customer_id")
+  providerCustomerId String?   @map("provider_customer_id")
+  emailHash          String?   @map("email_hash")
+  emailEncrypted     String?   @map("email_encrypted")
+  name               String?
+  avatarUrl          String?   @map("avatar_url")
+  metadata           Json?
+  firstIdentifiedAt  DateTime? @map("first_identified_at")
+  lastIdentifiedAt   DateTime? @map("last_identified_at")
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
+
+  website        Website               @relation(fields: [websiteId], references: [id])
+  identityLinks  VisitorIdentityLink[]
+  payments       Payment[]
+  paymentMatches PaymentMatch[]
+  subscriptions  Subscription[]
+
+  @@unique([websiteId, externalCustomerId])
+  @@unique([websiteId, providerCustomerId])
+  @@unique([websiteId, emailHash])
+  @@index([websiteId])
+  @@map("customer_identity")
+}
+
+model VisitorIdentityLink {
+  id                 String   @id() @default(uuid()) @map("link_id")
+  websiteId          String   @map("website_id")
+  visitorId          String   @map("visitor_id")
+  sessionId          String?  @map("session_id")
+  customerIdentityId String?  @map("customer_identity_id")
+  providerName       String?  @map("provider_name")
+  providerCustomerId String?  @map("provider_customer_id")
+  emailHash          String?  @map("email_hash")
+  matchMethod        String   @map("match_method")
+  matchConfidence    String   @map("match_confidence")
+  firstMatchedAt     DateTime @map("first_matched_at")
+  lastMatchedAt      DateTime @map("last_matched_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  website          Website           @relation(fields: [websiteId], references: [id])
+  visitor          Visitor           @relation(fields: [visitorId], references: [id])
+  session          Session?          @relation(fields: [sessionId], references: [id])
+  customerIdentity CustomerIdentity? @relation(fields: [customerIdentityId], references: [id])
+
+  @@unique([websiteId, visitorId, customerIdentityId], map: "visitor_identity_link_visitor_customer_key")
+  @@index([websiteId, visitorId])
+  @@index([websiteId, customerIdentityId])
+  @@index([websiteId, providerName, providerCustomerId])
+  @@index([websiteId, emailHash])
+  @@index([sessionId])
+  @@map("visitor_identity_link")
+}
+
+model PaymentProviderConnection {
+  id                        String    @id() @default(uuid()) @map("connection_id")
+  websiteId                 String    @map("website_id")
+  providerName              String    @map("provider_name")
+  connectionStatus          String    @default("pending") @map("connection_status")
+  providerAccountId         String?   @map("provider_account_id")
+  credentialsRef            String?   @map("credentials_ref")
+  webhookSecretRef          String?   @map("webhook_secret_ref")
+  providerWebhookEndpointId String?   @map("provider_webhook_endpoint_id")
+  webhookStatus             String    @default("not_configured") @map("webhook_status")
+  provisioningToken         String?   @map("provisioning_token")
+  provisioningStartedAt     DateTime? @map("provisioning_started_at")
+  lastSyncAt                DateTime? @map("last_sync_at")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
+  disconnectedAt            DateTime? @map("disconnected_at")
+
+  website        Website         @relation(fields: [websiteId], references: [id])
+  providerEvents ProviderEvent[]
+  payments       Payment[]
+  subscriptions  Subscription[]
+
+  @@unique([websiteId, providerName, providerAccountId])
+  @@index([websiteId])
+  @@index([providerName, connectionStatus])
+  @@map("payment_provider_connection")
+}
+
+model ProviderWebhookCleanupJob {
+  id                        String    @id() @default(uuid()) @map("cleanup_job_id")
+  websiteId                 String?   @map("website_id")
+  providerName              String    @map("provider_name")
+  providerWebhookEndpointId String    @map("provider_webhook_endpoint_id")
+  credentialsRef            String?   @map("credentials_ref")
+  jobStatus                 String    @default("pending") @map("job_status")
+  attempts                  Int       @default(0)
+  nextAttemptAt             DateTime  @default(now()) @map("next_attempt_at")
+  lockedAt                  DateTime? @map("locked_at")
+  lastError                 String?   @map("last_error")
+  completedAt               DateTime? @map("completed_at")
+  createdAt                 DateTime  @default(now()) @map("created_at")
+  updatedAt                 DateTime  @updatedAt @map("updated_at")
+
+  @@unique([providerName, providerWebhookEndpointId])
+  @@index([jobStatus, nextAttemptAt])
+  @@map("provider_webhook_cleanup_job")
+}
+
+model Subscription {
+  id                     String    @id() @default(uuid()) @map("subscription_id")
+  websiteId              String    @map("website_id")
+  connectionId           String?   @map("connection_id")
+  providerName           String    @map("provider_name")
+  providerSubscriptionId String    @map("provider_subscription_id")
+  providerCustomerId     String?   @map("provider_customer_id")
+  customerIdentityId     String?   @map("customer_identity_id")
+  visitorId              String?   @map("visitor_id")
+  sessionId              String?   @map("session_id")
+  status                 String
+  lifecycleStatus        String    @map("lifecycle_status")
+  productId              String?   @map("product_id")
+  productName            String?   @map("product_name")
+  planId                 String?   @map("plan_id")
+  planName               String?   @map("plan_name")
+  quantity               Int?
+  currency               String?
+  mrrAmount              Decimal?  @map("mrr_amount")
+  currentPeriodStart     DateTime? @map("current_period_start")
+  currentPeriodEnd       DateTime? @map("current_period_end")
+  trialStart             DateTime? @map("trial_start")
+  trialEnd               DateTime? @map("trial_end")
+  cancelAt               DateTime? @map("cancel_at")
+  canceledAt             DateTime? @map("canceled_at")
+  endedAt                DateTime? @map("ended_at")
+  lastEventType          String?   @map("last_event_type")
+  lastEventAt            DateTime  @map("last_event_at")
+  lastEventPriority      Int       @default(0) @map("last_event_priority")
+  metadata               Json?
+  createdAt              DateTime  @default(now()) @map("created_at")
+  updatedAt              DateTime  @updatedAt @map("updated_at")
+
+  website          Website                    @relation(fields: [websiteId], references: [id])
+  connection       PaymentProviderConnection? @relation(fields: [connectionId], references: [id])
+  customerIdentity CustomerIdentity?          @relation(fields: [customerIdentityId], references: [id])
+  visitor          Visitor?                   @relation(fields: [visitorId], references: [id])
+  session          Session?                   @relation(fields: [sessionId], references: [id])
+
+  @@unique([websiteId, providerName, providerSubscriptionId])
+  @@index([websiteId, lifecycleStatus])
+  @@index([websiteId, status])
+  @@index([websiteId, providerName, providerCustomerId])
+  @@index([websiteId, currentPeriodEnd])
+  @@index([websiteId, lastEventAt])
+  @@index([connectionId])
+  @@index([customerIdentityId])
+  @@index([visitorId])
+  @@index([sessionId])
+  @@map("subscription")
+}
+
+model ProviderEvent {
+  id               String    @id() @default(uuid()) @map("provider_event_id")
+  websiteId        String    @map("website_id")
+  connectionId     String?   @map("connection_id")
+  providerName     String    @map("provider_name")
+  providerEventKey String    @map("provider_event_key")
+  eventType        String    @map("event_type")
+  processingStatus String    @default("received") @map("processing_status")
+  rawPayload       Json?     @map("raw_payload")
+  rawPayloadRef    String?   @map("raw_payload_ref")
+  errorMessage     String?   @map("error_message")
+  receivedAt       DateTime  @map("received_at")
+  processedAt      DateTime? @map("processed_at")
+  createdAt        DateTime  @default(now()) @map("created_at")
+
+  website    Website                    @relation(fields: [websiteId], references: [id])
+  connection PaymentProviderConnection? @relation(fields: [connectionId], references: [id])
+
+  @@unique([websiteId, providerName, providerEventKey])
+  @@index([websiteId, receivedAt])
+  @@index([receivedAt])
+  @@index([connectionId])
+  @@index([processingStatus])
+  @@map("provider_event")
+}
+
+model Payment {
+  id                     String   @id() @default(uuid()) @map("payment_id")
+  websiteId              String   @map("website_id")
+  connectionId           String?  @map("connection_id")
+  providerName           String   @map("provider_name")
+  providerPaymentId      String?  @map("provider_payment_id")
+  providerSubscriptionId String?  @map("provider_subscription_id")
+  providerCheckoutId     String?  @map("provider_checkout_id")
+  providerCustomerId     String?  @map("provider_customer_id")
+  transactionId          String   @map("transaction_id")
+  amount                 Decimal
+  currency               String
+  reportingAmount        Decimal? @map("reporting_amount")
+  reportingCurrency      String?  @map("reporting_currency")
+  paymentStatus          String   @map("payment_status")
+  customerIdentityId     String?  @map("customer_identity_id")
+  visitorId              String?  @map("visitor_id")
+  sessionId              String?  @map("session_id")
+  emailHash              String?  @map("email_hash")
+  isRenewal              Boolean  @default(false) @map("is_renewal")
+  isRefunded             Boolean  @default(false) @map("is_refunded")
+  refundAmount           Decimal? @map("refund_amount")
+  isDisputed             Boolean  @default(false) @map("is_disputed")
+  disputeAmount          Decimal? @map("dispute_amount")
+  occurredAt             DateTime @map("occurred_at")
+  createdAt              DateTime @default(now()) @map("created_at")
+  updatedAt              DateTime @updatedAt @map("updated_at")
+  rawPayloadRef          String?  @map("raw_payload_ref")
+
+  website          Website                    @relation(fields: [websiteId], references: [id])
+  connection       PaymentProviderConnection? @relation(fields: [connectionId], references: [id])
+  customerIdentity CustomerIdentity?          @relation(fields: [customerIdentityId], references: [id])
+  visitor          Visitor?                   @relation(fields: [visitorId], references: [id])
+  session          Session?                   @relation(fields: [sessionId], references: [id])
+  disputes         PaymentDispute[]
+  refunds          Refund[]
+  matches          PaymentMatch[]
+  attributions     PaymentAttribution[]
+  attributionJobs  AttributionJob[]
+  detectionEvents  PaymentDetectionEvent[]
+
+  @@unique([websiteId, providerName, transactionId])
+  @@index([websiteId, occurredAt])
+  @@index([websiteId, providerName, providerPaymentId])
+  @@index([websiteId, providerName, providerSubscriptionId, occurredAt, transactionId])
+  @@index([websiteId, providerCheckoutId])
+  @@index([websiteId, providerCustomerId])
+  @@index([websiteId, visitorId])
+  @@index([websiteId, sessionId])
+  @@index([websiteId, customerIdentityId])
+  @@index([websiteId, emailHash])
+  @@index([websiteId, paymentStatus])
+  @@index([connectionId])
+  @@index([customerIdentityId])
+  @@index([visitorId])
+  @@index([sessionId])
+  @@map("payment")
+}
+
+model PaymentDispute {
+  id                String    @id() @default(uuid()) @map("payment_dispute_id")
+  paymentId         String    @map("payment_id")
+  websiteId         String    @map("website_id")
+  providerName      String    @map("provider_name")
+  providerDisputeId String    @map("provider_dispute_id")
+  providerPaymentId String?   @map("provider_payment_id")
+  providerChargeId  String?   @map("provider_charge_id")
+  amount            Decimal
+  currency          String
+  status            String
+  reason            String?
+  isRevenueReversed Boolean   @default(false) @map("is_revenue_reversed")
+  evidenceDueAt     DateTime? @map("evidence_due_at")
+  occurredAt        DateTime  @map("occurred_at")
+  resolvedAt        DateTime? @map("resolved_at")
+  rawPayload        Json?     @map("raw_payload")
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  website Website @relation(fields: [websiteId], references: [id])
+
+  @@unique([websiteId, providerName, providerDisputeId])
+  @@index([paymentId])
+  @@index([websiteId, occurredAt])
+  @@index([websiteId, status])
+  @@index([websiteId, providerPaymentId])
+  @@index([websiteId, providerChargeId])
+  @@map("payment_dispute")
+}
+
+model PaymentDetectionEvent {
+  id                 String   @id() @default(uuid()) @map("detection_id")
+  websiteId          String   @map("website_id")
+  visitorId          String?  @map("visitor_id")
+  sessionId          String?  @map("session_id")
+  websiteEventId     String?  @map("website_event_id")
+  providerName       String   @map("provider_name")
+  providerCheckoutId String   @map("provider_checkout_id")
+  urlPath            String?  @map("url_path")
+  urlQuery           String?  @map("url_query")
+  matchedPaymentId   String?  @map("matched_payment_id")
+  matchingStatus     String   @default("pending") @map("matching_status")
+  occurredAt         DateTime @map("occurred_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+  updatedAt          DateTime @updatedAt @map("updated_at")
+
+  website        Website        @relation(fields: [websiteId], references: [id])
+  visitor        Visitor?       @relation(fields: [visitorId], references: [id])
+  session        Session?       @relation(fields: [sessionId], references: [id])
+  websiteEvent   WebsiteEvent?  @relation(fields: [websiteEventId], references: [id])
+  matchedPayment Payment?       @relation(fields: [matchedPaymentId], references: [id])
+  paymentMatches PaymentMatch[]
+
+  @@unique([websiteId, providerName, providerCheckoutId, visitorId])
+  @@index([websiteId, occurredAt])
+  @@index([websiteId, providerCheckoutId])
+  @@index([matchedPaymentId])
+  @@index([visitorId])
+  @@index([sessionId])
+  @@index([websiteEventId])
+  @@map("payment_detection_event")
+}
+
+model Refund {
+  id               String   @id() @default(uuid()) @map("refund_id")
+  paymentId        String   @map("payment_id")
+  websiteId        String   @map("website_id")
+  providerName     String   @map("provider_name")
+  providerRefundId String?  @map("provider_refund_id")
+  amount           Decimal
+  currency         String
+  reason           String?
+  occurredAt       DateTime @map("occurred_at")
+  createdAt        DateTime @default(now()) @map("created_at")
+
+  payment Payment @relation(fields: [paymentId], references: [id])
+  website Website @relation(fields: [websiteId], references: [id])
+
+  @@unique([websiteId, providerName, providerRefundId])
+  @@index([paymentId])
+  @@index([websiteId, occurredAt])
+  @@index([websiteId])
+  @@map("refund")
+}
+
+model PaymentMatch {
+  id                 String   @id() @default(uuid()) @map("payment_match_id")
+  websiteId          String   @map("website_id")
+  paymentId          String   @map("payment_id")
+  visitorId          String?  @map("visitor_id")
+  sessionId          String?  @map("session_id")
+  customerIdentityId String?  @map("customer_identity_id")
+  paymentDetectionId String?  @map("payment_detection_id")
+  matchMethod        String   @map("match_method")
+  matchConfidence    String   @map("match_confidence")
+  matchReason        String?  @map("match_reason")
+  matchedAt          DateTime @map("matched_at")
+  createdAt          DateTime @default(now()) @map("created_at")
+
+  website          Website                @relation(fields: [websiteId], references: [id])
+  payment          Payment                @relation(fields: [paymentId], references: [id])
+  visitor          Visitor?               @relation(fields: [visitorId], references: [id])
+  session          Session?               @relation(fields: [sessionId], references: [id])
+  customerIdentity CustomerIdentity?      @relation(fields: [customerIdentityId], references: [id])
+  paymentDetection PaymentDetectionEvent? @relation(fields: [paymentDetectionId], references: [id])
+  attributions     PaymentAttribution[]
+
+  @@unique([paymentId, matchMethod])
+  @@index([websiteId, matchedAt])
+  @@index([websiteId, visitorId])
+  @@index([websiteId, sessionId])
+  @@index([websiteId, customerIdentityId])
+  @@index([paymentDetectionId])
+  @@index([visitorId])
+  @@index([sessionId])
+  @@index([customerIdentityId])
+  @@map("payment_match")
+}
+
+model PaymentAttribution {
+  id                       String   @id() @default(uuid()) @map("payment_attribution_id")
+  paymentId                String   @map("payment_id")
+  websiteId                String   @map("website_id")
+  visitorId                String?  @map("visitor_id")
+  sessionId                String?  @map("session_id")
+  paymentMatchId           String?  @map("payment_match_id")
+  attributionModel         String   @map("attribution_model")
+  attributionConfidence    String   @map("attribution_confidence")
+  firstTouchSource         String?  @map("first_touch_source")
+  firstTouchMedium         String?  @map("first_touch_medium")
+  firstTouchCampaign       String?  @map("first_touch_campaign")
+  firstTouchReferrerDomain String?  @map("first_touch_referrer_domain")
+  firstTouchReferrerPath   String?  @map("first_touch_referrer_path")
+  firstTouchReferrerQuery  String?  @map("first_touch_referrer_query")
+  firstTouchLandingPath    String?  @map("first_touch_landing_path")
+  lastTouchSource          String?  @map("last_touch_source")
+  lastTouchMedium          String?  @map("last_touch_medium")
+  lastTouchCampaign        String?  @map("last_touch_campaign")
+  lastTouchReferrerDomain  String?  @map("last_touch_referrer_domain")
+  lastTouchReferrerPath    String?  @map("last_touch_referrer_path")
+  lastTouchReferrerQuery   String?  @map("last_touch_referrer_query")
+  lastTouchLandingPath     String?  @map("last_touch_landing_path")
+  conversionPath           String?  @map("conversion_path")
+  conversionEventId        String?  @map("conversion_event_id")
+  revenueAmount            Decimal  @map("revenue_amount")
+  revenueCurrency          String   @map("revenue_currency")
+  isRenewal                Boolean  @default(false) @map("is_renewal")
+  isRefunded               Boolean  @default(false) @map("is_refunded")
+  unattributedReason       String?  @map("unattributed_reason")
+  calculatedAt             DateTime @map("calculated_at")
+  createdAt                DateTime @default(now()) @map("created_at")
+  updatedAt                DateTime @updatedAt @map("updated_at")
+
+  payment         Payment       @relation(fields: [paymentId], references: [id])
+  website         Website       @relation(fields: [websiteId], references: [id])
+  visitor         Visitor?      @relation(fields: [visitorId], references: [id])
+  session         Session?      @relation(fields: [sessionId], references: [id])
+  paymentMatch    PaymentMatch? @relation(fields: [paymentMatchId], references: [id])
+  conversionEvent WebsiteEvent? @relation(fields: [conversionEventId], references: [id])
+
+  @@unique([paymentId, attributionModel])
+  @@index([websiteId, calculatedAt])
+  @@index([websiteId, attributionModel])
+  @@index([websiteId, attributionConfidence])
+  @@index([websiteId, firstTouchSource])
+  @@index([websiteId, firstTouchCampaign])
+  @@index([websiteId, firstTouchReferrerDomain])
+  @@index([websiteId, firstTouchReferrerPath])
+  @@index([websiteId, firstTouchLandingPath])
+  @@index([websiteId, lastTouchSource])
+  @@index([websiteId, lastTouchCampaign])
+  @@index([websiteId, lastTouchReferrerDomain])
+  @@index([websiteId, lastTouchReferrerPath])
+  @@index([websiteId, lastTouchLandingPath])
+  @@index([visitorId])
+  @@index([sessionId])
+  @@index([paymentMatchId])
+  @@index([conversionEventId])
+  @@map("payment_attribution")
+}
+
+model AttributionJob {
+  id           String    @id() @default(uuid()) @map("attribution_job_id")
+  websiteId    String    @map("website_id")
+  paymentId    String?   @map("payment_id")
+  jobType      String    @map("job_type")
+  jobStatus    String    @default("pending") @map("job_status")
+  priority     Int       @default(0)
+  attempts     Int       @default(0)
+  errorMessage String?   @map("error_message")
+  scheduledAt  DateTime  @default(now()) @map("scheduled_at")
+  startedAt    DateTime? @map("started_at")
+  completedAt  DateTime? @map("completed_at")
+  createdAt    DateTime  @default(now()) @map("created_at")
+  updatedAt    DateTime  @updatedAt @map("updated_at")
+
+  website Website  @relation(fields: [websiteId], references: [id])
+  payment Payment? @relation(fields: [paymentId], references: [id])
+
+  @@index([jobStatus, scheduledAt])
+  @@index([websiteId, createdAt])
+  @@index([websiteId])
+  @@index([paymentId])
+  @@map("attribution_job")
+}
+
+model ApiKey {
+  id         String    @id() @default(uuid()) @map("api_key_id")
+  teamId     String?   @map("team_id")
+  userId     String?   @map("user_id")
+  websiteId  String?   @map("website_id")
+  keyHash    String    @map("key_hash")
+  name       String
+  lastUsedAt DateTime? @map("last_used_at")
+  revokedAt  DateTime? @map("revoked_at")
+  createdAt  DateTime  @default(now()) @map("created_at")
+
+  team    Team?    @relation(fields: [teamId], references: [id])
+  user    User?    @relation(fields: [userId], references: [id])
+  website Website? @relation(fields: [websiteId], references: [id])
+
+  @@index([teamId])
+  @@index([userId])
+  @@index([websiteId])
+  @@index([keyHash])
+  @@map("api_key")
+}
+
+model AuditEvent {
+  id           String   @id() @default(uuid()) @map("audit_event_id")
+  teamId       String?  @map("team_id")
+  userId       String?  @map("user_id")
+  websiteId    String?  @map("website_id")
+  eventType    String   @map("event_type")
+  resourceType String?  @map("resource_type")
+  resourceId   String?  @map("resource_id")
+  ipAddress    String?  @map("ip_address")
+  userAgent    String?  @map("user_agent")
+  metadata     Json?
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  team    Team?    @relation(fields: [teamId], references: [id])
+  user    User?    @relation(fields: [userId], references: [id])
+  website Website? @relation(fields: [websiteId], references: [id])
+
+  @@index([teamId, createdAt])
+  @@index([userId, createdAt])
+  @@index([websiteId, createdAt])
+  @@index([eventType])
+  @@index([createdAt])
+  @@map("audit_event")
+}

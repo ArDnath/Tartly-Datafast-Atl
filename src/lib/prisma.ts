@@ -2,6 +2,13 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { readReplicas } from '@prisma/extension-read-replicas';
 import debug from 'debug';
 import { PrismaClient } from '@/generated/prisma/client';
+// The D1 runtime client. Prisma refuses to pair a driver adapter with a client
+// generated for a different provider, so the Workers path uses a client
+// generated from `prisma/schema.d1.prisma` (see
+// `scripts/build-prisma-d1-schema.mjs`). Both are generated from the same
+// models, so the application code sees one shape; the cast at the construction
+// site is the only place that knows there are two.
+import { PrismaClient as D1PrismaClient } from '@/generated/prisma-d1/client';
 import { createD1Adapter, getD1Binding } from './cloudflare-bindings';
 import { DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS, SESSION_COLUMNS } from './constants';
 import { isValidTimezone, normalizeTimezone } from './date';
@@ -400,15 +407,20 @@ function getSchema() {
 function getD1Client(db: NonNullable<ReturnType<typeof getD1Binding>>) {
   const logQuery = process.env.LOG_QUERY;
 
-  const baseClient = new PrismaClient({
+  const d1Client = new D1PrismaClient({
     adapter: createD1Adapter(db) as never,
     errorFormat: 'pretty',
     ...(logQuery ? PRISMA_LOG_OPTIONS : {}),
   });
 
   if (logQuery) {
-    baseClient.$on('query', log);
+    (d1Client as unknown as { $on: (event: string, cb: (...args: unknown[]) => void) => void }).$on(
+      'query',
+      log,
+    );
   }
+
+  const baseClient = d1Client as unknown as PrismaClient;
 
   log('Prisma initialized (D1)');
   globalThis[PRISMA] ??= baseClient;
