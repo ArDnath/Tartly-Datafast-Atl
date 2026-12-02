@@ -4972,3 +4972,63 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 - **Next:** translate the Prisma schema for the D1 client (or adopt the
   documented facade strategy), add the auth/tenancy tables to `cf/migrations`,
   then re-run the CF-2 exit gate (`/api/health` + login + dashboard).
+
+## 2026-12-02 — Cloudflare CF-2: the app authenticates and renders on Workers + D1
+
+- **Branch:** `feature/cf-1-identity` (continued; CF-2 builds on the CF-1 data
+  layer).
+- **Result:** the full Next.js application now boots on workerd, authenticates a
+  real user through Prisma and D1, and renders authenticated pages. CF-2's exit
+  gate is met locally. Deploy stays **BLOCKED** on `wrangler login`.
+- **Derived D1 client.** Prisma refuses a `sqlite` driver adapter against a
+  client generated for `provider = "postgresql"`, so
+  `scripts/build-prisma-d1-schema.mjs` derives `prisma/schema.d1.prisma` from
+  `prisma/schema.prisma` (provider → sqlite, `@db.*` native types removed,
+  output → `src/generated/prisma-d1`). It refuses, loudly, any construct SQLite
+  cannot express (scalar lists, `@db.Unsupported`, `dbgenerated`) instead of
+  emitting a schema that silently loses behaviour. `src/lib/prisma.ts` keeps one
+  TypeScript surface: Postgres types, D1 runtime on Workers.
+- **Generated D1 schema.** `scripts/build-d1-migration.mjs` emits
+  `cf/migrations/0001_schema.sql` from that schema: 54 tables, 253 indexes, no
+  foreign keys (`relationMode = "prisma"`). Hand-writing it had already drifted
+  from Prisma in four places — `visitor.token` instead of `visitor_token`,
+  `visitor.updated_at` defaulted but always supplied, `website` missing
+  `team_id`/`created_by`/`replay_config`, and `website_event` missing ten
+  columns. Any of those would have failed at runtime. `pnpm gate:cf-schema`
+  fails on drift in either direction.
+- **Timestamps.** CF-1 wrote epoch-millisecond integers; Prisma's D1 adapter
+  reads and writes ISO-8601 text. Mixed representations would have compared a
+  number against a string. Everything is ISO now, and the generator rewrites
+  `DEFAULT CURRENT_TIMESTAMP` to `strftime('%Y-%m-%dT%H:%M:%fZ','now')`, because
+  `'YYYY-MM-DD HH:MM:SS'` sorts before `'YYYY-MM-DDTHH…'` (`' '` < `'T'`) and
+  would silently drop rows from a range filter. `readStats` converts its epoch
+  input, keeps the index usable, and buckets days with `substr(created_at,1,10)`.
+- **The real blocker was WASM.** Prisma 7 compiles query plans with a WASM module
+  it instantiates from base64. Probed directly on this workerd build: `new
+  WebAssembly.Module`, `WebAssembly.compile` and `WebAssembly.instantiate` all
+  fail with "Wasm code generation disallowed by embedder"; `wasm_modules`
+  bindings are rejected for modules-format Workers; a static `.wasm` import plus
+  `new WebAssembly.Instance` works. So `scripts/build-prisma-d1-wasm.mjs`
+  extracts the module (3.15 MiB) and `scripts/cf-app-postbuild.mjs` imports it
+  into `.open-next/worker.js` under `Symbol.for("prisma.d1.queryCompilerWasm")`,
+  which the rewritten loader in the generated client reads first. Node keeps the
+  base64 path.
+- **Proof (local workerd + local D1, final code):** `GET /api/health` → `200`
+  `{"ok":true,"database":"up"}`; `POST /api/auth/register` and
+  `POST /api/auth/login` → `200`; `GET /api/me`, `/api/me/websites` (a Prisma
+  `include` join), `/onboarding`, `/app`, `/app/<websiteId>`, `/events`,
+  `/breakdown` → `200`; zero `"level":"error"` entries in the worker log. CF-1's
+  `scripts/cf-smoke.mjs` still passes **35/35** on the new schema.
+  `scripts/cf-build-scripts.test.mjs` adds 7 tests (schema derivation, DDL
+  normalisation guards, WASM magic bytes) and `cloudflare-bindings.test.ts` adds
+  an injection-symbol contract test.
+- **`pnpm gate` PASS** — format, lint, app+cf typecheck, docs, cf-schema, 1,372
+  tests, 14 script tests, secret-scan, audit, production build.
+- **Caveats.** Migrations `0001`–`0003` were rewritten in place as one generated
+  baseline; that is only safe because no D1 database exists outside a local
+  `.wrangler/state` (deploy is blocked). `cf/migrations` is append-only from now
+  on. `/api/health`, login and dashboards are proven **locally**, not in
+  production.
+- **Next:** CF-3 — port the PostgreSQL analytics SQL (`$n` conversion already
+  happens; `ilike`, `~*`, `date_trunc`, `to_char`, `ANY/ALL`, `::casts` do not
+  exist in SQLite) and seed a dataset for the p95 target.
