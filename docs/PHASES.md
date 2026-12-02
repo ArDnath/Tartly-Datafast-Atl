@@ -4946,8 +4946,8 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
   layer).
 - **Built:** `wrangler.app.jsonc` (second config running `.open-next/worker.js`
   on the shared D1 database), `cf:app:build` / `cf:app:dev` / `cf:app:deploy`
-  scripts, `@prisma/adapter-d1@7.6.0` (exact version match with prisma 7.6.0,
-  verified via npm dist-tag on 2026-12-02), `src/lib/cloudflare-bindings.ts`
+  scripts, `@prisma/adapter-d1@7.10.1` (pinned to the lockfile's
+  prisma/@prisma/client 7.10.1), `src/lib/cloudflare-bindings.ts`
   (lazy `DB` binding lookup + adapter factory, loaded through `createRequire`
   so `@cloudflare/workers-types` never enters the app type program),
   `src/lib/prisma.ts` rewritten for lazy client initialisation with a D1 branch,
