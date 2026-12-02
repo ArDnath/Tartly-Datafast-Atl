@@ -50,7 +50,7 @@
     "gate:docs": "tsx scripts/check-plan-facts.ts",
     "gate:test": "vitest run --coverage --maxWorkers=2",
     "gate:scripts": "npm-run-all gate:scripts-syntax gate:scripts-tests",
-    "gate:scripts-syntax": "bash -n deploy/production/backup.sh && bash -n scripts/apply-branch-protection.sh && node --check scripts/clickhouse-migrate.mjs && node --check scripts/kafka-clickhouse-consumer.mjs && node --check scripts/lib/split-sql-statements.mjs && node --check scripts/secret-scan.mjs",
+    "gate:scripts-syntax": "bash -n deploy/production/backup.sh && bash -n scripts/apply-branch-protection.sh && node --check scripts/clickhouse-migrate.mjs && node --check scripts/kafka-clickhouse-consumer.mjs && node --check scripts/lib/split-sql-statements.mjs && node --check scripts/secret-scan.mjs && node --check scripts/cf-smoke.mjs && node --check scripts/cf-load.mjs",
     "gate:secret-scan": "node scripts/secret-scan.mjs",
     "gate:audit": "pnpm audit --prod --audit-level critical",
     "gate:scripts-tests": "node --test scripts/backup-script.test.mjs scripts/split-sql-statements.test.mjs",
