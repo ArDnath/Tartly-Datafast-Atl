@@ -9,11 +9,14 @@ const findWorkspace = vi.fn();
 const findSubscription = vi.fn();
 const transaction = vi.fn();
 
+const prismaRawQuery = vi.fn();
+
 vi.mock('@/lib/prisma', () => ({
   default: {
     client: {
       $queryRaw: queryRaw,
       $executeRaw: executeRaw,
+      rawQuery: prismaRawQuery,
       usagePeriod: {
         findUnique: findUsagePeriod,
         findFirst: findOpenUsagePeriod,
@@ -27,6 +30,7 @@ vi.mock('@/lib/prisma', () => ({
       },
     },
     transaction,
+    rawQuery: prismaRawQuery,
   },
 }));
 
@@ -42,6 +46,9 @@ const {
 } = await import('./usage');
 
 function mockTx(overrides: Record<string, any> = {}) {
+  const executeRaw = overrides.executeRaw ?? vi.fn().mockResolvedValue(1);
+  const executeRawUnsafe = overrides.executeRawUnsafe ?? executeRaw;
+
   const tx = {
     usagePeriod: {
       upsert: vi.fn().mockResolvedValue({ id: 'period-1', replaySessionsCount: 4 }),
@@ -54,7 +61,8 @@ function mockTx(overrides: Record<string, any> = {}) {
       deleteMany: vi.fn().mockResolvedValue({ count: 1 }),
       ...overrides.usageReplaySession,
     },
-    $executeRaw: overrides.executeRaw ?? vi.fn().mockResolvedValue(1),
+    $executeRaw: executeRaw,
+    $executeRawUnsafe: executeRawUnsafe,
   };
 
   transaction.mockImplementation(async fn => fn(tx));
@@ -171,7 +179,7 @@ describe('usage status', () => {
 
 describe('event reservation', () => {
   test('increments atomically and reports the new count', async () => {
-    queryRaw.mockResolvedValue([{ events_count: 41 }]);
+    prismaRawQuery.mockResolvedValue([{ events_count: 41 }]);
 
     await expect(reserveEventUsage('ws-1', 50_000)).resolves.toEqual({
       allowed: true,
@@ -182,7 +190,7 @@ describe('event reservation', () => {
   });
 
   test('rejects once the hard limit is reached without inserting a row', async () => {
-    queryRaw.mockResolvedValue([]);
+    prismaRawQuery.mockResolvedValue([]);
     findUsagePeriod.mockResolvedValue({ eventsCount: 51_000 });
 
     await expect(reserveEventUsage('ws-1', 50_000)).resolves.toEqual({
@@ -195,7 +203,7 @@ describe('event reservation', () => {
 
   test('a plan with no event allowance rejects before touching the database', async () => {
     await expect(reserveEventUsage('ws-1', 0)).resolves.toMatchObject({ allowed: false });
-    expect(queryRaw).not.toHaveBeenCalled();
+    expect(prismaRawQuery).not.toHaveBeenCalled();
   });
 });
 

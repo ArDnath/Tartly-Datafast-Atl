@@ -84,7 +84,7 @@ function sqlString(value) {
 
 function buildSeed(websiteId) {
   const statements = [];
-  const iso = ms => new Date(ms).toISOString();
+  const iso = ms => new Date(ms).toISOString().replace('Z', '+00:00');
 
   for (let day = 0; day < 7; day += 1) {
     for (let index = 0; index < 4; index += 1) {
@@ -133,7 +133,7 @@ function applySeed(sql) {
       'wrangler',
       'd1',
       'execute',
-      'revenuelens',
+      'revenuelens-app',
       '--local',
       '--config',
       'wrangler.app.jsonc',
@@ -148,25 +148,41 @@ function applySeed(sql) {
 async function main() {
   console.log(`\nAnalytics probe — ${base}\n`);
 
-  const login = await request('/api/auth/login', {
+  let login = await request('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({ username, password }),
   });
 
   if (login.status !== 200) {
-    console.error(`login failed: ${login.status} ${JSON.stringify(login.body).slice(0, 200)}`);
-    process.exit(1);
+    // A fresh local D1 has no account yet. Registering keeps the probe
+    // self-contained; an existing account simply logs in above.
+    const registered = await request('/api/auth/register', {
+      method: 'POST',
+      body: JSON.stringify({ username, password }),
+    });
+
+    if (registered.status !== 200) {
+      console.error(
+        `login failed: ${login.status} ${JSON.stringify(login.body).slice(0, 200)}; register: ${registered.status} ${JSON.stringify(registered.body).slice(0, 200)}`,
+      );
+      process.exit(1);
+    }
+
+    login = registered;
   }
 
   const websites = await request('/api/me/websites');
   let websiteId = websites.body?.data?.[0]?.id || websites.body?.[0]?.id;
 
   if (!websiteId) {
-    const created = await request('/api/websites', {
+    // A fresh account has no workspace. Onboarding creates the invisible
+    // workspace and the first website in one call, which is also what the
+    // product does for a new customer.
+    const created = await request('/api/onboarding/website', {
       method: 'POST',
-      body: JSON.stringify({ name: 'Probe', domain: 'probe.example.com' }),
+      body: JSON.stringify({ domain: 'probe.example.com' }),
     });
-    websiteId = created.body?.id || created.body?.website?.id;
+    websiteId = created.body?.website?.id || created.body?.id;
   }
 
   if (!websiteId) {

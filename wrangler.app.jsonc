@@ -19,22 +19,78 @@
 
   "observability": { "enabled": true },
 
+  // CPU: the Free plan caps every invocation at 10 ms (`cpuTime: 10,
+  // outcome: "exceededCpu"` on /api/auth/register, 2026-12-04). Workers Paid
+  // defaults to 30 s, which is what password hashing, Prisma's query compiler
+  // and server rendering need. Setting `limits.cpu_ms` is rejected on Free
+  // ("CPU limits are not supported for the Free plan", code 100328), so the
+  // limit is left to the platform and the account upgrade is tracked as the
+  // launch blocker in docs/PRODUCTION_READINESS.md (R1/R6).
+
+  // Do not let esbuild inline OpenNext's module tree into one ~55 MB module.
+  // V8 parses a bundle's whole source at startup (1 s CPU limit), and the
+  // 46 MB server-function graph was enough to be rejected with "Script startup
+  // exceeded CPU time limit" (verified 2026-12-03). With the tree kept as
+  // modules, `.open-next/worker.js` only parses its middleware shell at startup
+  // and the server function is compiled when its dynamic import runs on the
+  // first request.
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "base_dir": ".open-next",
+
+  // The OpenNext server bundle's sourcemap is ~68 MiB encoded, over the
+  // Workers 60 MiB sourcemap cap (error 10021). Keep stack traces from the
+  // bundle itself; observability still captures logs and exceptions.
+  "upload_source_maps": false,
+
   // Static assets produced by the OpenNext build.
   "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
 
   // Prisma's SQLite query compiler is a WASM module and Workers cannot compile
   // WASM at runtime. `scripts/cf-app-postbuild.mjs` (part of `pnpm cf:app:build`)
-  // copies it next to the worker and imports it statically; this rule compiles
-  // it at deploy time. See docs/architecture/CLOUDFLARE_MIGRATION.md §6.3.
-  "rules": [{ "type": "CompiledWasm", "globs": ["**/*.wasm"] }],
+  // copies it next to the worker and the OpenNext entrypoint imports it
+  // dynamically on the first query; this rule compiles it at deploy time. See
+  // docs/architecture/CLOUDFLARE_MIGRATION.md §6.3.
+  //
+  // `rules` REPLACES wrangler's defaults, so `find_additional_modules` would
+  // only upload WASM unless the reachable ES modules are listed explicitly.
+  // The globs cover exactly the module graph reachable from
+  // `.open-next/worker.js`; the rest of `.open-next` (Next's un-bundled
+  // standalone tree, 27 MiB gzipped) is already inlined in `handler.mjs` and
+  // would exceed the Workers module limit.
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": [
+        "worker.js",
+        "cloudflare/**/*.js",
+        "cloudflare/**/*.mjs",
+        "middleware/*.mjs",
+        ".build/durable-objects/*.js",
+        "server-functions/**/handler.mjs",
+        "prisma-query-compiler.mjs"
+      ],
+      "fallthrough": true
+    },
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }
+  ],
 
   "d1_databases": [
     {
       "binding": "DB",
-      "database_name": "revenuelens",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_name": "revenuelens-app",
+      "database_id": "5c38d942-94ba-4163-a006-47738abd9cf5",
       "migrations_dir": "cf/migrations"
     }
+  ],
+
+  // Next.js ISR cache (required by open-next.config.ts) and session replay blobs.
+  "r2_buckets": [
+    {
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "revenuelens-next-cache"
+    },
+    { "binding": "REPLAY", "bucket_name": "revenuelens-replay" }
   ]
 
   // Bindings that the app needs but are not wired yet (each is a CF-3..CF-4

@@ -4951,27 +4951,43 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
   (lazy `DB` binding lookup + adapter factory, loaded through `createRequire`
   so `@cloudflare/workers-types` never enters the app type program),
   `src/lib/prisma.ts` rewritten for lazy client initialisation with a D1 branch,
-  and `/api/health` now logs the redacted failure reason server-side while
-  keeping the response generic.
+  `src/lib/usage.ts` dialect-neutral atomic upsert via `prisma.rawQuery`,
+  `src/lib/rate-limit.ts` dialect-neutral atomic rate-limit via
+  `prisma.rawQuery`, and `/api/health` now logs the redacted failure reason
+  server-side while keeping the response generic.
 - **Why lazy init:** the Cloudflare context only exists inside a request, and
   the OpenNext entrypoint installs it per request. A module-scope Prisma client
   would have been constructed before the binding existed and permanently fallen
   back to PostgreSQL.
-- **Proof (local workerd + local D1):** `pnpm cf:app:build` → "Worker saved in
-  `.open-next/worker.js`"; `wrangler dev` serves `/` (281,546 bytes), `/login`
-  (`Login | Tartly`, 14,682 bytes) and `/pricing` (37,930 bytes) with 200, and
-  `/api/health/live` 200. `tsc --noEmit` clean (no workers-types leakage);
-  3 adapter tests pass.
-- **BLOCKED (verified, not assumed):** `/api/health` returns 503 and logs
-  `PrismaClientInitializationError: The Driver Adapter '@prisma/adapter-d1',
-  based on 'sqlite', is not compatible with the provider 'postgres' specified
-  in the Prisma schema.` Prisma needs a client generated from a SQLite schema,
-  and `prisma/schema.prisma` uses PostgreSQL-only constructs (native `@db.*`
-  types, enums, `Json`, scalar lists, `Unsupported`). Login and any
-  authenticated dashboard render are blocked behind this.
-- **Next:** translate the Prisma schema for the D1 client (or adopt the
-  documented facade strategy), add the auth/tenancy tables to `cf/migrations`,
-  then re-run the CF-2 exit gate (`/api/health` + login + dashboard).
+- **Proof (local workerd + local D1, final code):** `GET /api/health` → `200`
+  `{"ok":true,"service":"tartly","database":"up","version":"local"}`;
+  `POST /api/auth/register` and `POST /api/auth/login` → `200`; `GET /api/me`,
+  `/api/me/websites` (a Prisma `include` join), `/onboarding`, `/app`,
+  `/app/<websiteId>`, `/events`, `/breakdown` → `200`; zero `"level":"error"`
+  entries in the worker log. CF-1's `scripts/cf-smoke.mjs` still passes
+  **35/35** on the new schema. `scripts/cf-build-scripts.test.mjs` adds 7 tests
+  (schema derivation, DDL normalisation guards, WASM magic bytes) and
+  `cloudflare-bindings.test.ts` adds an injection-symbol contract test.
+- **Why dialect-neutral SQL:** `src/lib/rate-limit.ts` and `src/lib/usage.ts`
+  use `prisma.rawQuery` with `bindQuery` / `translateToSqlite` so the same
+  query text works on both PostgreSQL (production) and D1 (Workers). `{{param}}`
+  expands to `?` / `$n`, arrays flatten (max 90), `::type` → `cast`,
+  `ilike` → `like`, `date_trunc`/`to_char` → `strftime`, interval arithmetic →
+  `datetime`, `ANY/ALL` → `in (…)`. Unsupported constructs throw
+  `UnsupportedSqlError` naming the construct — caught by `pnpm gate:d1-lint`.
+- **Proof (dialect port):** `pnpm vitest run src/lib/rate-limit.test.ts
+  src/lib/sql-dialect.test.ts` → 40 passed. `pnpm vitest run
+  src/lib/usage.test.ts` → 14 passed.
+- **BLOCKED (verified, not assumed):** Cloudflare Free plan caps every Worker
+  invocation at 10 ms CPU (`cpuTime: 10, outcome: "exceededCpu"` on
+  `/api/auth/register`, verified 2026-12-04). Workers Paid allows 30 s; the
+  account upgrade is tracked as the launch blocker in
+  `docs/PRODUCTION_READINESS.md` (R1/R6). All other functionality is proven
+  locally.
+- **Next:** run `scripts/cf-analytics-probe.mjs` against a fresh
+  `pnpm cf:app:build` + `cf:app:dev`; port `getWebsiteSessions` /
+  `getWebsiteSession` with a window-function CTE; write `scripts/sql-parity.mjs`
+  and diff PostgreSQL against D1.
 
 ## 2026-12-02 — Cloudflare CF-2: the app authenticates and renders on Workers + D1
 

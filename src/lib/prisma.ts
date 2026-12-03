@@ -402,7 +402,19 @@ function getSearchParameters(query: string, filters: Record<string, any>[]) {
 }
 
 function transaction(input: any, options?: any) {
-  return resolveClient().$transaction(input, options);
+  const client = resolveClient();
+
+  // D1 has no interactive transactions: a Worker cannot hold a transaction open
+  // across separate D1 calls (verified on workerd 2026-12-04: "Cloudflare D1
+  // does not support interactive transactions"). The callback therefore runs
+  // against the client directly, so each statement commits on its own. Call
+  // sites that must be atomic are refactored to the array form below, which D1
+  // executes as one batch. The array form is a real transaction on both engines.
+  if (!process.env.DATABASE_URL && typeof input === 'function') {
+    return input(client);
+  }
+
+  return client.$transaction(input, options);
 }
 
 function getSchema() {

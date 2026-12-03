@@ -10,6 +10,7 @@ import {
 } from '@/lib/plans';
 import prisma from '@/lib/prisma';
 import { isUniqueConstraintError } from '@/lib/prisma-error';
+import { bindQuery, currentDialect } from '@/lib/sql-dialect';
 
 /**
  * Usage metering and plan enforcement.
@@ -204,18 +205,23 @@ export async function reserveEventUsage(
     return { allowed: false, used: 0, limit: safeLimit, hardLimit: 0 };
   }
 
-  const rows = await prisma.client.$queryRaw<Array<{ events_count: number }>>`
-    INSERT INTO usage_period (
-      usage_period_id, workspace_id, period_start, period_end,
-      events_count, replay_sessions_count, created_at, updated_at
-    )
-    VALUES (${uuid()}, ${workspaceId}, ${periodStart}, ${periodEnd}, 1, 0, now(), now())
-    ON CONFLICT (workspace_id, period_start) DO UPDATE
-      SET events_count = usage_period.events_count + 1,
-          updated_at = now()
-      WHERE usage_period.events_count < ${hardLimit}
-    RETURNING events_count
-  `;
+  // Written once for both engines: timestamps are bound instead of `now()` so
+  // D1 and PostgreSQL store the same ISO form (`+00:00`), and the conflict
+  // target names the same unique index on both.
+  const rows = (await prisma.rawQuery(
+    `INSERT INTO usage_period (
+       usage_period_id, workspace_id, period_start, period_end,
+       events_count, replay_sessions_count, created_at, updated_at
+     )
+     VALUES ({{id}}, {{workspaceId}}, {{periodStart}}, {{periodEnd}}, 1, 0, {{now}}, {{now}})
+     ON CONFLICT (workspace_id, period_start) DO UPDATE
+       SET events_count = usage_period.events_count + 1,
+           updated_at = {{now}}
+       WHERE usage_period.events_count < {{hardLimit}}
+     RETURNING events_count`,
+    { id: uuid(), workspaceId, periodStart, periodEnd, now: new Date(), hardLimit },
+    'usage.reserve_event',
+  )) as Array<{ events_count: number }>;
 
   if (rows.length > 0) {
     return {
@@ -251,13 +257,16 @@ export async function releaseEventUsage(
 ): Promise<void> {
   const { periodStart } = await getUsagePeriodRangeForWorkspace(workspaceId, now);
 
-  await prisma.client.$executeRaw`
-    UPDATE usage_period
-    SET events_count = GREATEST(events_count - 1, 0),
-        updated_at = now()
-    WHERE workspace_id = ${workspaceId}
-      AND period_start = ${periodStart}
-  `;
+  // `GREATEST` is PostgreSQL-only; the CASE form compiles on both engines.
+  await prisma.rawQuery(
+    `UPDATE usage_period
+     SET events_count = CASE WHEN events_count > 0 THEN events_count - 1 ELSE 0 END,
+         updated_at = {{now}}
+     WHERE workspace_id = {{workspaceId}}
+       AND period_start = {{periodStart}}`,
+    { now, workspaceId, periodStart },
+    'usage.release_event',
+  );
 }
 
 export interface ReplayReservation {
@@ -339,13 +348,16 @@ export async function reserveReplaySession({
         };
       }
 
-      const updated = await tx.$executeRaw`
-        UPDATE usage_period
-        SET replay_sessions_count = replay_sessions_count + 1,
-            updated_at = now()
-        WHERE usage_period_id = ${period.id}
-          AND replay_sessions_count < ${hardLimit}
-      `;
+      const bound = bindQuery(
+        `UPDATE usage_period
+         SET replay_sessions_count = replay_sessions_count + 1,
+             updated_at = {{now}}
+         WHERE usage_period_id = {{periodId}}
+           AND replay_sessions_count < {{hardLimit}}`,
+        { now: new Date(), periodId: period.id, hardLimit },
+        currentDialect(),
+      );
+      const updated = await tx.$executeRawUnsafe(bound.sql, ...bound.params);
 
       if (updated === 0) {
         return {

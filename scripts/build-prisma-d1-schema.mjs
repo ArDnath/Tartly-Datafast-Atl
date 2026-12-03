@@ -84,7 +84,14 @@ export function injectQueryCompilerHook(source) {
   return source.replace(
     pattern,
     `getQueryCompilerWasmModule: async () => {
-    // Injected by src/lib/cloudflare-bindings.ts from the wasm_modules binding.
+    // Workers: the entrypoint publishes a lazy factory, so the 3.3 MiB query
+    // compiler is instantiated on the first database call instead of during
+    // global-scope evaluation (where it costs ~0.8s of the 1s startup budget).
+    const factory = (globalThis as Record<symbol, unknown>)[
+      Symbol.for("prisma.d1.queryCompilerWasmFactory")
+    ] as (() => Promise<WebAssembly.Module>) | undefined
+    if (factory) return await factory()
+
     const injected = (globalThis as Record<symbol, unknown>)[
       Symbol.for("prisma.d1.queryCompilerWasm")
     ] as WebAssembly.Module | undefined

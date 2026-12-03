@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 /**
  * Extracts Prisma's SQLite query-compiler WebAssembly module into a real
  * `.wasm` file so it can be shipped to Cloudflare Workers.
@@ -23,7 +24,6 @@
  * The output is a build artifact (3.3 MB) and is gitignored.
  */
 import { createRequire } from 'node:module';
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 

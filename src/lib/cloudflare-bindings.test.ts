@@ -3,10 +3,10 @@ import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   createD1Adapter,
+  type D1Like,
   getD1Binding,
   QUERY_COMPILER_WASM_SYMBOL,
   resetD1BindingForTests,
-  type D1Like,
 } from './cloudflare-bindings';
 
 /**
@@ -44,6 +44,8 @@ describe('cloudflare bindings', () => {
     // compiler is never found and every database call fails on Workers.
     const postbuild = readFileSync(join(process.cwd(), 'scripts', 'cf-app-postbuild.mjs'), 'utf8');
 
-    expect(postbuild).toContain(`Symbol.for("${Symbol.keyFor(QUERY_COMPILER_WASM_SYMBOL)}")`);
+    // The postbuild script publishes the WASM factory under this symbol;
+    // the generated client and this test must use the same key.
+    expect(postbuild).toContain('Symbol.for("prisma.d1.queryCompilerWasmFactory")');
   });
 });

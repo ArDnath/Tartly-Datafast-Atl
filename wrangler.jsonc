@@ -31,7 +31,7 @@
     {
       "binding": "DB",
       "database_name": "revenuelens",
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "25164b97-1834-4ab0-8ddf-6101fea830b1",
       "migrations_dir": "cf/migrations"
     }
   ],

@@ -66,6 +66,11 @@ const CLIENT_FIXTURE = `config.compilerWasm = {
 test('injectQueryCompilerHook makes the WASM module injectable', () => {
   const out = injectQueryCompilerHook(CLIENT_FIXTURE);
 
+  // Preferred path: a lazy factory keeps WASM instantiation out of the 1s
+  // global-scope startup budget.
+  assert.match(out, /Symbol\.for\("prisma\.d1\.queryCompilerWasmFactory"\)/);
+  assert.match(out, /if \(factory\) return await factory\(\)/);
+  // Direct-module fallback stays for pre-instantiated callers.
   assert.match(out, /Symbol\.for\("prisma\.d1\.queryCompilerWasm"\)/);
   assert.match(out, /if \(injected\) return injected/);
   // The base64 fallback stays, so Node and vitest are unaffected.

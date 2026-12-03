@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!!**/dist", "!!src/assets"]
+    "includes": ["**", "!!**/dist", "!!src/assets", "!!**/.open-next", "!!**/node_modules"]
   },
   "formatter": {
     "enabled": true,
