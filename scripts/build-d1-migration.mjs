@@ -30,7 +30,7 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SCHEMA = join(ROOT, 'prisma', 'schema.d1.prisma');
 const TARGET = join(ROOT, 'cf', 'migrations', '0001_schema.sql');
 
-const ISO_DEFAULT = `(strftime('%Y-%m-%dT%H:%M:%fZ','now'))`;
+const ISO_DEFAULT = `(strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))`;
 
 const HEADER = `-- ---------------------------------------------------------------------------
 -- GENERATED FILE - do not edit by hand.
@@ -45,7 +45,7 @@ const HEADER = `-- -------------------------------------------------------------
 --
 -- Timestamps are ISO-8601 TEXT (the format Prisma's D1 adapter reads and
 -- writes), never epoch integers. The default is rewritten to
---   strftime('%Y-%m-%dT%H:%M:%fZ','now')
+--   strftime('%Y-%m-%dT%H:%M:%f+00:00','now')
 -- so a database-defaulted value and an application-written
 -- Date#toISOString() value are byte-identical in shape and sort correctly as
 -- text.

@@ -388,22 +388,87 @@ this point `cf/migrations` is append-only.
 
 ---
 
+## 6.3 Evidence — phase CF-3 (2026-12-03, in progress)
+
+CF-3 is the SQL port: the analytics layer is ~12k lines of PostgreSQL, and D1 is
+SQLite. The chosen approach is a **fail-closed translator**, not a hand rewrite:
+the query text stays PostgreSQL, and `rawQuery()` converts it for D1.
+
+### What changed
+
+| Area       | Change                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ---------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Translator | `src/lib/sql-dialect.ts`: `{{param}}` → `?`, arrays flattened and capped at 90 bound values (D1 refuses more), `::type` → `cast(... as ...)`, `ilike` → `like`, `date_trunc`/`to_char` → `strftime`, `at time zone`/`extract` → `datetime`/`strftime`, `concat` → NULL-safe `\|\|`, `regexp_replace(…,'^www.','')` → `substr`, `now() ± interval` and `column ± interval` → `datetime`, `ANY/ALL` → `in (…)`. Anything else throws `UnsupportedSqlError` naming the construct. |
+| Hand-ports | Three performance queries cannot be translated: SQLite has no `percentile_cont`. `src/lib/percentile.ts` implements PostgreSQL's interpolated percentile exactly; the three queries branch on `currentDialect()` and compute in TypeScript on D1. `d1-lint` classifies those files as `hand-port`, not as violations.                                                                                                                                                          |
+| `runQuery` | A Worker has no `DATABASE_URL`, and `runQuery()` returned `undefined` for that case — every analytics read on D1 would have been empty. It now routes "no URL" to the PRISMA implementation (D1 through the adapter); an unknown scheme still falls through so a misconfiguration is not silently served by the wrong engine.                                                                                                                                                  |
+| Timestamps | One representation everywhere: `YYYY-MM-DDTHH:MM:SS.sss+00:00`. Prisma's D1 adapter binds `Date` as `+00:00`, not `Z`; mixing the two makes equal instants sort inconsistently as text. The generated default and `cf/lib/store.ts` both use `+00:00`.                                                                                                                                                                                                                         |
+| Query seam | `pagedRawQuery` now calls the exported `api.rawQuery`, so instrumentation and the D1 translation test see every statement, including paged ones.                                                                                                                                                                                                                                                                                                                               |
+| Lint       | `scripts/d1-lint.mjs` (`pnpm gate:d1-lint`, part of `gate`) scans the 62 query files and `src/lib/prisma.ts`, classifies each PostgreSQL construct as translated / hand-port / needs-port / violation, and fails on an unrecorded one. ClickHouse implementations in the same files are skipped.                                                                                                                                                                               |
+
+### Construct inventory (measured by the lint, 2026-12-03)
+
+| Class      | Constructs                                                                                                                                                  | Where                                                                                                       |
+| ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| translated | ilike, `::` casts, `date_trunc`/`to_char`, `at time zone`, `extract`, `concat`, `regexp_replace(^www.)`, `now() ± interval`, `column ± interval`, `ANY/ALL` | every query file                                                                                            |
+| hand-port  | `percentile_cont` + `within group`                                                                                                                          | `getPerformance.ts`, `getPerformanceStats.ts`, `getPerformanceMetrics.ts` (52 occurrences, D1 path present) |
+| needs-port | `array_agg`, aggregate `FILTER`, `jsonb_agg`/`jsonb_build_object`                                                                                           | `sessions/getWebsiteSessions.ts`, `sessions/getWebsiteSession.ts`                                           |
+| needs-port | `DISTINCT ON`                                                                                                                                               | `pageviews/getPageviewMetrics.ts` (entry/exit only), `sessions/getSessionData.ts`                           |
+| needs-port | `~*` regex filter operators                                                                                                                                 | `src/lib/prisma.ts` `getSearchSQL` — `re`/`nre` filters fail loudly on D1                                   |
+
+### Proof (local, final code)
+
+| #   | Check                                                                                            | Result                                                                                                                                                                                                  |
+| --- | ------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | `src/lib/sql-dialect.test.ts`                                                                    | **VERIFIED** — 33 tests pin every rewrite and every fail-closed case, including that a `Date` binds as `+00:00`                                                                                         |
+| 2   | `src/lib/percentile.test.ts`                                                                     | **VERIFIED** — 7 tests, including PostgreSQL's interpolation on `{1,2,3,4}` and NULL handling                                                                                                           |
+| 3   | `src/features/analytics/server/queries/sql/d1-translation.test.ts`                               | **VERIFIED** — 40 query functions execute against a real SQLite engine (`node:sqlite`) loaded with `cf/migrations/0001_schema.sql`; every statement binds `?` and contains no PostgreSQL-only construct |
+| 4   | Pinned gaps in the same file                                                                     | **VERIFIED LOUD** — `getWebsiteSessions` throws `array_agg is not supported`; `getPageviewMetrics` entry/exit throws `DISTINCT ON`. Pinned as tests, not deleted from coverage.                         |
+| 5   | `pnpm gate:d1-lint`                                                                              | **VERIFIED** — 62 files scanned, 0 unrecorded constructs                                                                                                                                                |
+| 6   | App + CF typecheck                                                                               | **VERIFIED** — `tsc --noEmit` clean                                                                                                                                                                     |
+| 7   | Endpoint matrix on the rebuilt Worker (`scripts/cf-analytics-probe.mjs`, 27 GET + 9 POST routes) | **NOT RUN IN THIS SLICE** — the harness exists; the last run predates the translator and only proved the auth/schema path.                                                                              |
+| 8   | PostgreSQL ↔ D1 parity numbers (`scripts/sql-parity.mjs`)                                        | **NOT WRITTEN** — the next CF-3 slice. "Translated" currently means "compiles and executes", not "returns the same aggregate".                                                                          |
+| 9   | Session list/detail on D1                                                                        | **BLOCKED (by design)** — `array_agg` port pending; the endpoint fails with a named error instead of returning a wrong list.                                                                            |
+
+### Divergences recorded
+
+- SQLite `LIKE` is case-insensitive for ASCII only; PostgreSQL `ilike` is
+  Unicode-aware. Search boxes agree for ASCII, which is the documented limit.
+- SQLite has no timezone database. The translator samples the zone offset once
+  per statement, so a DST transition inside a query range shifts the later
+  buckets by one hour. PostgreSQL stays the reference.
+- Regex filter operators (`re`, `nre` → `~*`, `!~*`) have no SQLite equivalent
+  and must fail loudly rather than silently match nothing.
+
+### Decision: why percentile runs in TypeScript, not SQLite SQL
+
+An exact `percentile_cont` per output column would need one ranked subquery per
+percentile, each repeating the statement's whole FROM/WHERE; for the summary that
+is 15 copies of the filter. Reading the five vital columns and interpolating in
+one tested function keeps a single implementation and one simple statement. The
+cost is row transfer for the performance endpoints; it is bounded by the report
+date range and recorded here so the trade-off stays visible. A window-function
+rewrite is a later optimisation, not a correctness gap.
+
+---
+
 ## 7. Risks and open items
 
-| Item                                             | Status               | Note                                                                                                                                                                                               |
-| ------------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deploy to a real Cloudflare account              | **BLOCKED**          | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
-| Prisma client for D1 (CF-2)                      | **VERIFIED (local)** | `prisma/schema.d1.prisma` is derived from the Postgres schema; `@prisma/adapter-d1` 7.10.1 talks to it. See §6.2.                                                                                  |
-| OpenNext app boot on workerd (CF-2)              | **VERIFIED (local)** | `.open-next/worker.js` on workerd serves `/`, `/login`, `/pricing` and the DB-backed routes below.                                                                                                 |
-| Prisma query compiler on Workers (CF-2)          | **VERIFIED (local)** | Workers forbid runtime WASM compilation; the module is a static `.wasm` import injected by `scripts/cf-app-postbuild.mjs`. Probed directly, see §6.2.                                              |
-| Auth + dashboard on D1 (CF-2)                    | **VERIFIED (local)** | register, login, `/api/me`, `/api/me/websites` (Prisma join), `/onboarding`, `/app`, `/app/<id>` all `200`, zero error logs.                                                                       |
-| D1 schema parity with Prisma (CF-2)              | **VERIFIED**         | `cf/migrations/0001_schema.sql` is generated: 54 tables, 253 indexes; `pnpm gate:cf-schema` fails on drift.                                                                                        |
-| D1 write volume under real ingest                | **VERIFIED (local)** | 5.70 `rows_written`/event measured locally (`docs/LOAD_TEST.md`); production number **UNVERIFIED** until deploy.                                                                                   |
-| `pnpm gate` on this branch                       | **VERIFIED**         | green locally before commit (format, lint, app+cf typecheck, docs, tests, scripts, secret-scan, audit, build).                                                                                     |
-| Analytics Engine as ClickHouse replacement       | **UNVERIFIED**       | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
-| Cron Trigger parity for 5 jobs                   | NOT STARTED          | CF-4                                                                                                                                                                                               |
-| 100-parameter / 50-byte-LIKE audit of report SQL | NOT STARTED          | CF-3 — this is likely the largest single work item.                                                                                                                                                |
-| Session replay payloads → R2                     | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional.                                                                                                                                            |
+| Item                                       | Status               | Note                                                                                                                                                                                               |
+| ------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Deploy to a real Cloudflare account        | **BLOCKED**          | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
+| Prisma client for D1 (CF-2)                | **VERIFIED (local)** | `prisma/schema.d1.prisma` is derived from the Postgres schema; `@prisma/adapter-d1` 7.10.1 talks to it. See §6.2.                                                                                  |
+| OpenNext app boot on workerd (CF-2)        | **VERIFIED (local)** | `.open-next/worker.js` on workerd serves `/`, `/login`, `/pricing` and the DB-backed routes below.                                                                                                 |
+| Prisma query compiler on Workers (CF-2)    | **VERIFIED (local)** | Workers forbid runtime WASM compilation; the module is a static `.wasm` import injected by `scripts/cf-app-postbuild.mjs`. Probed directly, see §6.2.                                              |
+| Auth + dashboard on D1 (CF-2)              | **VERIFIED (local)** | register, login, `/api/me`, `/api/me/websites` (Prisma join), `/onboarding`, `/app`, `/app/<id>` all `200`, zero error logs.                                                                       |
+| D1 schema parity with Prisma (CF-2)        | **VERIFIED**         | `cf/migrations/0001_schema.sql` is generated: 54 tables, 253 indexes; `pnpm gate:cf-schema` fails on drift.                                                                                        |
+| D1 write volume under real ingest          | **VERIFIED (local)** | 5.70 `rows_written`/event measured locally (`docs/LOAD_TEST.md`); production number **UNVERIFIED** until deploy.                                                                                   |
+| `pnpm gate` on this branch                 | **VERIFIED**         | green locally before commit (format, lint, app+cf typecheck, docs, tests, scripts, secret-scan, audit, build).                                                                                     |
+| Analytics Engine as ClickHouse replacement | **UNVERIFIED**       | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
+| Cron Trigger parity for 5 jobs             | NOT STARTED          | CF-4                                                                                                                                                                                               |
+| PostgreSQL analytics SQL on D1 (CF-3)      | **VERIFIED (unit)**  | Translator + hand-ports; 40 query functions execute on real SQLite. Endpoint matrix on the rebuilt Worker **NOT RUN**; see §6.3.                                                                   |
+| Session list/detail on D1                  | **BLOCKED**          | `array_agg`/`FILTER`/`jsonb_agg` not ported. Fails loudly with the construct name. Next CF-3 slice replaces them with a window-function CTE.                                                       |
+| PostgreSQL ↔ D1 parity of aggregates       | **UNVERIFIED**       | No parity harness yet: "translated" proves execution, not equal numbers. `scripts/sql-parity.mjs` is the next CF-3 deliverable.                                                                    |
+| Session replay payloads → R2               | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional.                                                                                                                                            |
 
 ---
 

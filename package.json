@@ -43,7 +43,7 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.cf.json",
     "docs:check": "tsx scripts/check-plan-facts.ts",
-    "gate": "npm-run-all gate:format gate:lint gate:typecheck gate:docs gate:cf-schema gate:test gate:scripts gate:secret-scan gate:audit gate:build",
+    "gate": "npm-run-all gate:format gate:lint gate:typecheck gate:docs gate:cf-schema gate:d1-lint gate:test gate:scripts gate:secret-scan gate:audit gate:build",
     "gate:format": "biome format .",
     "gate:lint": "biome lint .",
     "gate:typecheck": "tsc --noEmit && tsc -p tsconfig.cf.json",
@@ -77,7 +77,8 @@
     "cf:app:dev": "wrangler dev --config wrangler.app.jsonc --port 8790",
     "cf:app:deploy": "opennextjs-cloudflare deploy -- --config wrangler.app.jsonc",
     "build-db-client-d1": "node scripts/build-prisma-d1-schema.mjs && node scripts/build-prisma-d1-wasm.mjs",
-    "gate:cf-schema": "node scripts/build-prisma-d1-schema.mjs --check && node scripts/build-d1-migration.mjs --check"
+    "gate:cf-schema": "node scripts/build-prisma-d1-schema.mjs --check && node scripts/build-d1-migration.mjs --check",
+    "gate:d1-lint": "node scripts/d1-lint.mjs"
   },
   "cacheDirectories": [
     ".next/cache"

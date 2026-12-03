@@ -86,7 +86,9 @@ test('normaliseDdl rewrites CURRENT_TIMESTAMP to a sortable ISO default', () => 
   );
 
   assert.doesNotMatch(out, /CURRENT_TIMESTAMP/);
-  assert.match(out, /DEFAULT \(strftime\('%Y-%m-%dT%H:%M:%fZ','now'\)\)/);
+  // `+00:00`, not `Z`: that is how Prisma's D1 adapter binds a Date, and the
+  // two forms must not be mixed in a column compared as text.
+  assert.match(out, /DEFAULT \(strftime\('%Y-%m-%dT%H:%M:%f\+00:00','now'\)\)/);
 });
 
 test('normaliseDdl refuses statements it does not understand', () => {

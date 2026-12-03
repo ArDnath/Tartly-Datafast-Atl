@@ -13,7 +13,9 @@ import { createD1Adapter, getD1Binding } from './cloudflare-bindings';
 import { DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS, SESSION_COLUMNS } from './constants';
 import { isValidTimezone, normalizeTimezone } from './date';
 import { withDbRetry } from './db-retry';
+import { logger } from './logger';
 import { filtersObjectToArray } from './params';
+import { bindQuery, detectDialect } from './sql-dialect';
 import type { Operator, QueryFilters, QueryOptions } from './types';
 
 const log = debug('talivia:prisma');
@@ -284,28 +286,40 @@ async function rawQuery(sql: string, data: Record<string, any>, name?: string): 
     log('PARAMETERS:\n', data);
     log('NAME:\n', name);
   }
-  const params = [];
   const schema = getSchema();
 
   if (schema) {
     await withDbRetry(() => resolveClient().$executeRawUnsafe(`SET search_path TO "${schema}";`));
   }
 
-  const query = sql?.replaceAll(/\{\{\s*(\w+)(::\w+)?\s*}}/g, (...args) => {
-    const [, name, type] = args;
-
-    const value = data[name];
-
-    params.push(value);
-
-    return `$${params.length}${type ?? ''}`;
-  });
+  // The query text stays PostgreSQL; the D1 runtime gets a bound SQLite
+  // statement. `bindQuery` throws `UnsupportedSqlError` for a construct it
+  // cannot translate faithfully, so a missing feature is a loud error and never
+  // a quietly wrong number.
+  const { sql: query, params } = bindQuery(sql, data, detectDialect(process.env.DATABASE_URL));
 
   // Analytics reads are idempotent, so retrying a suspended Neon compute is safe.
   if (process.env.DATABASE_REPLICA_URL && '$replica' in resolveClient()) {
     return withDbRetry(() => (resolveClient() as any).$replica().$queryRawUnsafe(query, ...params));
   }
-  return withDbRetry(() => resolveClient().$queryRawUnsafe(query, ...params));
+
+  try {
+    return await withDbRetry(() => resolveClient().$queryRawUnsafe(query, ...params));
+  } catch (error) {
+    // A translated query that fails on D1 is a porting gap, and the only way to
+    // fix it is to see the statement. Log the SQL text and the parameter count,
+    // never the values: they identify a tenant and a visitor.
+    if (!process.env.DATABASE_URL) {
+      logger.error('analytics.query_failed', {
+        name,
+        parameters: params.length,
+        message: error instanceof Error ? error.message : String(error),
+        sql: query.slice(0, 2000),
+      });
+    }
+
+    throw error;
+  }
 }
 
 async function pagedQuery<T>(model: string, criteria: T, filters?: QueryFilters) {
@@ -349,11 +363,14 @@ async function pagedRawQuery(
     .filter(n => n)
     .join('\n');
 
-  const count = await rawQuery(`select count(*) as num from (${query}) t`, queryParams).then(
-    res => res[0].num,
-  );
+  // Go through the exported object, not the module-local function, so every
+  // statement in the layer shares one seam (instrumentation and the D1
+  // translation test both rely on it).
+  const count = await api
+    .rawQuery(`select count(*) as num from (${query}) t`, queryParams)
+    .then(res => res[0].num);
 
-  const data = await rawQuery(`${query}${statements}`, queryParams, name);
+  const data = await api.rawQuery(`${query}${statements}`, queryParams, name);
 
   return { data, count, page: +page, pageSize: size, orderBy };
 }
@@ -514,7 +531,7 @@ function resolveClient(): PrismaClientLike {
   return (globalThis[PRISMA] as PrismaClientLike) || getClient();
 }
 
-export default {
+const api = {
   get client() {
     return resolveClient();
   },
@@ -533,3 +550,5 @@ export default {
   parseFilters,
   rawQuery,
 };
+
+export default api;

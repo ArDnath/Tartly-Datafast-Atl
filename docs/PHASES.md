@@ -5032,3 +5032,54 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 - **Next:** CF-3 — port the PostgreSQL analytics SQL (`$n` conversion already
   happens; `ilike`, `~*`, `date_trunc`, `to_char`, `ANY/ALL`, `::casts` do not
   exist in SQLite) and seed a dataset for the p95 target.
+
+## 2026-12-03 — Cloudflare CF-3 (partial): the analytics SQL now executes on D1
+
+- **Branch:** `feature/cf-1-identity` (continued).
+- **Result:** the PostgreSQL analytics layer is translated for SQLite and
+  **40 query functions execute against a real SQLite engine loaded with the
+  generated D1 schema**. Two session queries remain unported and fail loudly.
+  The rebuilt-Worker endpoint matrix and the PostgreSQL↔D1 parity harness are
+  **NOT RUN** in this slice.
+- **Translator, not a rewrite.** `src/lib/sql-dialect.ts` converts the query text
+  at the `rawQuery()` boundary: `{{param}}` → `?`, arrays flattened (max 90
+  bound values), `::type` → `cast`, `ilike` → `like`, `date_trunc`/`to_char` →
+  `strftime`, timezone/extract rewrites, NULL-safe `concat`, `regexp_replace`
+  for the one www-strip pattern, interval arithmetic → `datetime`, `ANY/ALL` →
+  `in (…)`. Anything without an exact equivalent throws `UnsupportedSqlError`
+  naming the construct — a missing feature must be an error, never a wrong
+  number nobody investigates.
+- **A real bug found by the port.** `runQuery()` returned `undefined` whenever
+  `DATABASE_URL` was absent. A Worker has no such URL, so every analytics read
+  on D1 would have returned nothing. It now routes "no URL" to the Prisma/D1
+  implementation; an unknown URL scheme still falls through.
+- **Percentiles hand-ported.** SQLite has no `percentile_cont`.
+  `src/lib/percentile.ts` implements PostgreSQL's interpolated percentile
+  exactly (7 tests) and the three performance queries branch on
+  `currentDialect()` to compute it in TypeScript on D1. An exact per-column SQL
+  version would repeat each statement's whole filter 15 times for the summary;
+  the trade-off (row transfer, bounded by the report range) is recorded in §6.3.
+- **Timestamps unified.** Prisma's D1 adapter binds `Date` as `…+00:00`, not
+  `…Z`. Since timestamps are ISO text compared with `between`, the generated
+  default and `cf/lib/store.ts` now emit `+00:00` too. Mixed forms would order
+  equal instants inconsistently.
+- **Proof.** `sql-dialect.test.ts` 33 tests; `percentile.test.ts` 7;
+  `d1-translation.test.ts` runs 40 query functions on `node:sqlite` with
+  `cf/migrations/0001_schema.sql` and asserts every statement uses `?` and no
+  PostgreSQL-only construct; two pinned tests prove `getWebsiteSessions`
+  (`array_agg`) and `getPageviewMetrics` entry/exit (`DISTINCT ON`) fail with a
+  named error instead of degrading. `tsc --noEmit` clean.
+- **New gate step.** `scripts/d1-lint.mjs` (`pnpm gate:d1-lint`, added to `gate`)
+  classifies every PostgreSQL construct in the 62 query files as
+  translated / hand-port / needs-port / violation and exits non-zero on an
+  unrecorded one. Current inventory: 0 violations, 5 files of needs-port,
+  3 hand-ported performance files. ClickHouse implementations are skipped.
+- **Caveats.** SQLite `LIKE` is ASCII-only case-insensitive and has no tz
+  database (DST inside a range shifts later buckets by an hour). `re`/`nre`
+  regex filters have no SQLite equivalent and fail loudly. Analytics endpoints
+  on the rebuilt Worker are **UNVERIFIED** until the probe matrix runs; deployed
+  behaviour is **BLOCKED** on `wrangler login`.
+- **Next:** run `scripts/cf-analytics-probe.mjs` against a fresh
+  `pnpm cf:app:build` + `cf:app:dev`; port `getWebsiteSessions` /
+  `getWebsiteSession` with a window-function CTE; write `scripts/sql-parity.mjs`
+  and diff PostgreSQL against D1.

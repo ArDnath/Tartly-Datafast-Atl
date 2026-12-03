@@ -11,7 +11,7 @@
 --
 -- Timestamps are ISO-8601 TEXT (the format Prisma's D1 adapter reads and
 -- writes), never epoch integers. The default is rewritten to
---   strftime('%Y-%m-%dT%H:%M:%fZ','now')
+--   strftime('%Y-%m-%dT%H:%M:%f+00:00','now')
 -- so a database-defaulted value and an application-written
 -- Date#toISOString() value are byte-identical in shape and sort correctly as
 -- text.
@@ -25,7 +25,7 @@
 CREATE TABLE "oss_installation_identity" (
     "key" TEXT NOT NULL PRIMARY KEY,
     "installation_id" TEXT NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -37,7 +37,7 @@ CREATE TABLE "workspace" (
     "owner_id" TEXT NOT NULL,
     "plan_id" TEXT,
     "subscription_status" TEXT NOT NULL DEFAULT 'incomplete',
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME,
     "deleted_at" DATETIME,
     "suspended_at" DATETIME,
@@ -53,7 +53,7 @@ CREATE TABLE "billing_customer" (
     "provider_name" TEXT NOT NULL,
     "provider_customer_id" TEXT NOT NULL,
     "email" TEXT NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -84,7 +84,7 @@ CREATE TABLE "platform_subscription" (
     "last_event_at" DATETIME NOT NULL,
     "last_event_priority" INTEGER NOT NULL DEFAULT 0,
     "metadata" JSONB,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -99,7 +99,7 @@ CREATE TABLE "billing_event" (
     "payload" JSONB NOT NULL,
     "processing_status" TEXT NOT NULL DEFAULT 'received',
     "error_message" TEXT,
-    "received_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "received_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "processed_at" DATETIME
 );
 
@@ -119,7 +119,7 @@ CREATE TABLE "billing_invoice" (
     "issued_at" DATETIME NOT NULL,
     "paid_at" DATETIME,
     "hosted_url" TEXT,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -132,7 +132,7 @@ CREATE TABLE "billing_subscription_change" (
     "change_type" TEXT NOT NULL,
     "requested_by" TEXT,
     "effective_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -146,11 +146,11 @@ CREATE TABLE "workspace_addon" (
     "status" TEXT NOT NULL DEFAULT 'active',
     "amount_cents" INTEGER NOT NULL,
     "currency" TEXT NOT NULL DEFAULT 'USD',
-    "purchased_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "purchased_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "cancelled_at" DATETIME,
-    "last_event_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "last_event_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "last_event_priority" INTEGER NOT NULL DEFAULT 0,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -164,7 +164,7 @@ CREATE TABLE "usage_period" (
     "replay_sessions_count" INTEGER NOT NULL DEFAULT 0,
     "warning_notified_at" DATETIME,
     "limit_notified_at" DATETIME,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -174,7 +174,7 @@ CREATE TABLE "usage_replay_session" (
     "usage_period_id" TEXT NOT NULL,
     "website_id" TEXT NOT NULL,
     "session_id" TEXT NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -183,7 +183,7 @@ CREATE TABLE "workspace_membership" (
     "workspace_id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
     "role" TEXT NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -197,7 +197,7 @@ CREATE TABLE "workspace_invitation" (
     "invited_by" TEXT,
     "expires_at" DATETIME NOT NULL,
     "accepted_at" DATETIME,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -210,7 +210,7 @@ CREATE TABLE "user" (
     "logo_url" TEXT,
     "display_name" TEXT,
     "email_verified_at" DATETIME,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME,
     "deleted_at" DATETIME,
     "suspended_at" DATETIME,
@@ -227,7 +227,7 @@ CREATE TABLE "auth_session" (
     "revoked_at" DATETIME,
     "ip_hash" TEXT,
     "user_agent" TEXT,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -237,7 +237,7 @@ CREATE TABLE "email_verification_token" (
     "token_hash" TEXT NOT NULL,
     "expires_at" DATETIME NOT NULL,
     "consumed_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -247,7 +247,7 @@ CREATE TABLE "password_reset_token" (
     "token_hash" TEXT NOT NULL,
     "expires_at" DATETIME NOT NULL,
     "consumed_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -272,7 +272,7 @@ CREATE TABLE "session" (
     "region" TEXT,
     "city" TEXT,
     "distinct_id" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -285,7 +285,7 @@ CREATE TABLE "website" (
     "team_id" TEXT,
     "workspace_id" TEXT,
     "created_by" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME,
     "deleted_at" DATETIME,
     "replay_enabled" BOOLEAN NOT NULL DEFAULT false,
@@ -312,7 +312,7 @@ CREATE TABLE "website_import" (
     "metadata" JSONB,
     "error" TEXT,
     "completed_at" DATETIME,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -334,7 +334,7 @@ CREATE TABLE "website_historical_metric" (
     "revenue" DECIMAL,
     "currency" TEXT,
     "metadata" JSONB,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -343,7 +343,7 @@ CREATE TABLE "website_event" (
     "website_id" TEXT NOT NULL,
     "visitor_id" TEXT,
     "session_id" TEXT NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "url_path" TEXT NOT NULL,
     "url_query" TEXT,
     "utm_source" TEXT,
@@ -385,7 +385,7 @@ CREATE TABLE "event_data" (
     "number_value" DECIMAL,
     "date_value" DATETIME,
     "data_type" INTEGER NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -399,7 +399,7 @@ CREATE TABLE "session_data" (
     "date_value" DATETIME,
     "data_type" INTEGER NOT NULL,
     "distinct_id" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -408,7 +408,7 @@ CREATE TABLE "team" (
     "name" TEXT NOT NULL,
     "access_code" TEXT,
     "logo_url" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME,
     "deleted_at" DATETIME
 );
@@ -419,7 +419,7 @@ CREATE TABLE "team_user" (
     "team_id" TEXT NOT NULL,
     "user_id" TEXT NOT NULL,
     "role" TEXT NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -431,7 +431,7 @@ CREATE TABLE "website_member" (
     "username" TEXT NOT NULL,
     "role" TEXT NOT NULL,
     "invited_by_user_id" TEXT,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -444,7 +444,7 @@ CREATE TABLE "report" (
     "name" TEXT NOT NULL,
     "description" TEXT NOT NULL,
     "parameters" JSONB NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -455,7 +455,7 @@ CREATE TABLE "segment" (
     "type" TEXT NOT NULL,
     "name" TEXT NOT NULL,
     "parameters" JSONB NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -468,7 +468,7 @@ CREATE TABLE "revenue" (
     "event_name" TEXT NOT NULL,
     "currency" TEXT NOT NULL,
     "revenue" DECIMAL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -479,7 +479,7 @@ CREATE TABLE "link" (
     "slug" TEXT NOT NULL,
     "user_id" TEXT,
     "team_id" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME,
     "deleted_at" DATETIME
 );
@@ -491,7 +491,7 @@ CREATE TABLE "pixel" (
     "slug" TEXT NOT NULL,
     "user_id" TEXT,
     "team_id" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME,
     "deleted_at" DATETIME
 );
@@ -505,7 +505,7 @@ CREATE TABLE "board" (
     "parameters" JSONB NOT NULL,
     "user_id" TEXT,
     "team_id" TEXT,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -518,7 +518,7 @@ CREATE TABLE "share" (
     "slug" TEXT NOT NULL,
     "parameters" JSONB NOT NULL,
     "expires_at" DATETIME,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -532,7 +532,7 @@ CREATE TABLE "session_replay" (
     "event_count" INTEGER NOT NULL,
     "started_at" DATETIME NOT NULL,
     "ended_at" DATETIME NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -541,7 +541,7 @@ CREATE TABLE "session_replay_saved" (
     "name" TEXT NOT NULL,
     "website_id" TEXT NOT NULL,
     "session_id" TEXT NOT NULL,
-    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME
 );
 
@@ -561,7 +561,7 @@ CREATE TABLE "website_attribution_config" (
     "bot_filtering_mode" TEXT NOT NULL DEFAULT 'standard',
     "internal_traffic_rules" JSONB,
     "ignored_query_params" JSONB,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -572,7 +572,7 @@ CREATE TABLE "website_domain" (
     "hostname" TEXT NOT NULL,
     "domain_type" TEXT NOT NULL DEFAULT 'primary',
     "verification_status" TEXT NOT NULL DEFAULT 'pending',
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -594,7 +594,7 @@ CREATE TABLE "visitor" (
     "first_landing_path" TEXT,
     "first_country" TEXT,
     "first_device" TEXT,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -611,7 +611,7 @@ CREATE TABLE "customer_identity" (
     "metadata" JSONB,
     "first_identified_at" DATETIME,
     "last_identified_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -629,7 +629,7 @@ CREATE TABLE "visitor_identity_link" (
     "match_confidence" TEXT NOT NULL,
     "first_matched_at" DATETIME NOT NULL,
     "last_matched_at" DATETIME NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -647,7 +647,7 @@ CREATE TABLE "payment_provider_connection" (
     "provisioning_token" TEXT,
     "provisioning_started_at" DATETIME,
     "last_sync_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL,
     "disconnected_at" DATETIME
 );
@@ -661,11 +661,11 @@ CREATE TABLE "provider_webhook_cleanup_job" (
     "credentials_ref" TEXT,
     "job_status" TEXT NOT NULL DEFAULT 'pending',
     "attempts" INTEGER NOT NULL DEFAULT 0,
-    "next_attempt_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "next_attempt_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "locked_at" DATETIME,
     "last_error" TEXT,
     "completed_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -700,7 +700,7 @@ CREATE TABLE "subscription" (
     "last_event_at" DATETIME NOT NULL,
     "last_event_priority" INTEGER NOT NULL DEFAULT 0,
     "metadata" JSONB,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -718,7 +718,7 @@ CREATE TABLE "provider_event" (
     "error_message" TEXT,
     "received_at" DATETIME NOT NULL,
     "processed_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -747,7 +747,7 @@ CREATE TABLE "payment" (
     "is_disputed" BOOLEAN NOT NULL DEFAULT false,
     "dispute_amount" DECIMAL,
     "occurred_at" DATETIME NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL,
     "raw_payload_ref" TEXT
 );
@@ -770,7 +770,7 @@ CREATE TABLE "payment_dispute" (
     "occurred_at" DATETIME NOT NULL,
     "resolved_at" DATETIME,
     "raw_payload" JSONB,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -788,7 +788,7 @@ CREATE TABLE "payment_detection_event" (
     "matched_payment_id" TEXT,
     "matching_status" TEXT NOT NULL DEFAULT 'pending',
     "occurred_at" DATETIME NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -803,7 +803,7 @@ CREATE TABLE "refund" (
     "currency" TEXT NOT NULL,
     "reason" TEXT,
     "occurred_at" DATETIME NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -819,7 +819,7 @@ CREATE TABLE "payment_match" (
     "match_confidence" TEXT NOT NULL,
     "match_reason" TEXT,
     "matched_at" DATETIME NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -854,7 +854,7 @@ CREATE TABLE "payment_attribution" (
     "is_refunded" BOOLEAN NOT NULL DEFAULT false,
     "unattributed_reason" TEXT,
     "calculated_at" DATETIME NOT NULL,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -868,10 +868,10 @@ CREATE TABLE "attribution_job" (
     "priority" INTEGER NOT NULL DEFAULT 0,
     "attempts" INTEGER NOT NULL DEFAULT 0,
     "error_message" TEXT,
-    "scheduled_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "scheduled_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "started_at" DATETIME,
     "completed_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now')),
     "updated_at" DATETIME NOT NULL
 );
 
@@ -885,7 +885,7 @@ CREATE TABLE "api_key" (
     "name" TEXT NOT NULL,
     "last_used_at" DATETIME,
     "revoked_at" DATETIME,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateTable
@@ -900,7 +900,7 @@ CREATE TABLE "audit_event" (
     "ip_address" TEXT,
     "user_agent" TEXT,
     "metadata" JSONB,
-    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+    "created_at" DATETIME NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%f+00:00','now'))
 );
 
 -- CreateIndex

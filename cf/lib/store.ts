@@ -83,8 +83,15 @@ export interface WriteResult {
  * `strftime('%Y-%m-%dT%H:%M:%fZ','now')`, which produces exactly this format, so
  * database-defaulted and application-written values sort together as text.
  */
+/**
+ * The one timestamp representation in D1.
+ *
+ * Prisma's D1 adapter binds a `Date` as `…+00:00`, not `…Z`. Since timestamps
+ * are stored as text and compared with `between`, a database that mixes the two
+ * forms orders equal instants inconsistently (`'Z' > '+'`). One form, everywhere.
+ */
 export function toIsoTimestamp(ms: number): string {
-  return new Date(ms).toISOString();
+  return new Date(ms).toISOString().replace('Z', '+00:00');
 }
 
 function sumMeta(results: D1Result<unknown>[], key: 'rows_written' | 'rows_read'): number {
