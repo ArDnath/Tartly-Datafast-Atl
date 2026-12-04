@@ -3,6 +3,7 @@ import { EVENT_COLUMNS } from '@/lib/constants';
 import { hasSubHourTimezoneOffset } from '@/lib/date';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import prisma from '@/lib/prisma';
+import { currentDialect, SQLITE } from '@/lib/sql-dialect';
 import type { QueryFilters } from '@/lib/types';
 import { withSessionPaymentSummaries } from './sessionPayments';
 
@@ -32,6 +33,170 @@ async function relationalQuery(websiteId: string, filters: QueryFilters) {
            or os ilike {{search}}
            or device ilike {{search}})`
     : '';
+
+  if (currentDialect() === SQLITE) {
+    // D1/SQLite has no `array_agg(x order by y)`, no aggregate FILTER and no
+    // jsonb_agg. The same answer comes from window functions: rank events inside
+    // each session, collapse them with `max(case when rn = 1 ...)`, then rank
+    // the sessions per visitor. The activity series is built with
+    // json_group_array over an ordered subquery.
+    return pagedRawQuery(
+      `
+    with ev as (
+      select
+        session.session_id as session_id,
+        session.visitor_id as visitor_id,
+        session.website_id as website_id,
+        session.distinct_id as distinct_id,
+        session.browser as browser,
+        session.os as os,
+        session.device as device,
+        session.screen as screen,
+        session.language as language,
+        session.country as country,
+        session.region as region,
+        session.city as city,
+        website_event.hostname as hostname,
+        website_event.utm_source as utm_source,
+        website_event.gclid as gclid,
+        website_event.gclsrc as gclsrc,
+        website_event.wbraid as wbraid,
+        website_event.gbraid as gbraid,
+        website_event.fbclid as fbclid,
+        website_event.msclkid as msclkid,
+        website_event.ttclid as ttclid,
+        website_event.li_fat_id as li_fat_id,
+        website_event.twclid as twclid,
+        website_event.referrer_domain as referrer_domain,
+        website_event.event_type as event_type,
+        website_event.created_at as created_at,
+        row_number() over (
+          partition by session.session_id order by website_event.created_at desc
+        ) as rn_desc,
+        row_number() over (
+          partition by session.session_id order by website_event.created_at asc
+        ) as rn_asc
+      from website_event
+      ${cohortQuery}
+      join session on session.session_id = website_event.session_id
+        and session.website_id = website_event.website_id
+      where website_event.website_id = {{websiteId::uuid}}
+      ${dateQuery}
+      ${filterQuery}
+      ${searchQuery}
+    ),
+    session_rows as (
+      select
+        session_id as id,
+        coalesce(visitor_id, session_id) as visitor_key,
+        max(case when rn_desc = 1 then visitor_id end) as visitor_id,
+        max(case when rn_desc = 1 then website_id end) as website_id,
+        max(
+          case when rn_desc = 1 and distinct_id is not null and distinct_id != ''
+            then distinct_id end
+        ) as distinct_id,
+        max(case when rn_desc = 1 then browser end) as browser,
+        max(case when rn_desc = 1 then os end) as os,
+        max(case when rn_desc = 1 then device end) as device,
+        max(case when rn_desc = 1 then screen end) as screen,
+        max(case when rn_desc = 1 then language end) as language,
+        max(case when rn_desc = 1 then country end) as country,
+        max(case when rn_desc = 1 then region end) as region,
+        max(case when rn_desc = 1 then city end) as city,
+        max(case when rn_desc = 1 then hostname end) as hostname,
+        coalesce(
+          nullif(max(case when rn_asc = 1 then utm_source end), ''),
+          case
+            when coalesce(max(case when rn_asc = 1 then gclid end), '') != ''
+              or coalesce(max(case when rn_asc = 1 then gclsrc end), '') != ''
+              or coalesce(max(case when rn_asc = 1 then wbraid end), '') != ''
+              or coalesce(max(case when rn_asc = 1 then gbraid end), '') != '' then 'google'
+            when coalesce(max(case when rn_asc = 1 then fbclid end), '') != '' then 'facebook'
+            when coalesce(max(case when rn_asc = 1 then msclkid end), '') != '' then 'microsoft'
+            when coalesce(max(case when rn_asc = 1 then ttclid end), '') != '' then 'tiktok'
+            when coalesce(max(case when rn_asc = 1 then li_fat_id end), '') != '' then 'linkedin'
+            when coalesce(max(case when rn_asc = 1 then twclid end), '') != '' then 'x'
+          end,
+          nullif(max(case when rn_asc = 1 then referrer_domain end), ''),
+          'Direct'
+        ) as source,
+        min(created_at) as first_at,
+        max(created_at) as last_at,
+        sum(case when event_type = 1 then 1 else 0 end) as views,
+        sum(case when event_type = 2 then 1 else 0 end) as events
+      from ev
+      group by session_id
+    ),
+    ranked as (
+      select
+        session_rows.*,
+        row_number() over (partition by visitor_key order by last_at desc) as rn_last,
+        row_number() over (partition by visitor_key order by first_at asc) as rn_first
+      from session_rows
+    )
+    select
+      max(case when rn_last = 1 then id end) as "id",
+      max(case when rn_last = 1 then visitor_id end) as "visitorId",
+      max(case when rn_last = 1 then website_id end) as "websiteId",
+      max(case when rn_last = 1 then hostname end) as hostname,
+      max(case when rn_last = 1 then distinct_id end) as "distinctId",
+      max(case when rn_last = 1 then browser end) as browser,
+      max(case when rn_last = 1 then os end) as os,
+      max(case when rn_last = 1 then device end) as device,
+      max(case when rn_last = 1 then screen end) as screen,
+      max(case when rn_last = 1 then language end) as language,
+      max(case when rn_last = 1 then country end) as country,
+      max(case when rn_last = 1 then region end) as region,
+      max(case when rn_last = 1 then city end) as city,
+      max(case when rn_first = 1 then source end) as source,
+      max(case when rn_last = 1 then source end) as "sessionSource",
+      (
+        select coalesce(
+          json_group_array(
+            json_object(
+              'date', activity_date,
+              'activity', activity,
+              'views', views,
+              'events', events
+            )
+          ),
+          '[]'
+        )
+        from (
+          select
+            ${getDateSQL('activity_event.created_at', 'day', timezone)} as activity_date,
+            count(*) as activity,
+            sum(case when activity_event.event_type = 1 then 1 else 0 end) as views,
+            sum(case when activity_event.event_type = 2 then 1 else 0 end) as events
+          from website_event activity_event
+          where activity_event.website_id = {{websiteId::uuid}}
+            and (
+              activity_event.visitor_id = ranked.visitor_key
+              or (
+                activity_event.visitor_id is null
+                and activity_event.session_id = ranked.visitor_key
+              )
+            )
+            and activity_event.created_at >= datetime('now', '-365 days')
+          group by 1
+          order by 1
+        )
+      ) as activity,
+      min(first_at) as "firstAt",
+      max(last_at) as "lastAt",
+      count(distinct id) as visits,
+      sum(views) as views,
+      sum(events) as events,
+      max(last_at) as "createdAt"
+    from ranked
+    group by visitor_key
+    order by max(last_at) desc
+    `,
+      queryParams,
+      filters,
+      FUNCTION_NAME,
+    ).then(result => withSessionSpend(websiteId, result));
+  }
 
   return pagedRawQuery(
     `

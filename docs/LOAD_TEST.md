@@ -1,5 +1,42 @@
 # Load and concurrency probe
 
+## 2026-12-02 — Cloudflare slice (CF-1): direct vs queued ingest
+
+Environment: local Linux, `wrangler dev` (workerd) + local D1, single isolate,
+same machine. Tool: `scripts/cf-load.mjs` (new; seeds and deletes its own
+website). **This is a local measurement, not a deployed load test.** It decides
+the CF-1 write-path default; `docs/PRODUCTION_READINESS.md` R7 stays open until
+the deployed run in CF-5.
+
+| Mode   | Events | Concurrency | Accepted | Errors | Throughput  | p50     | p95      | p99            | `rows_written`/event     |
+| ------ | ------ | ----------- | -------- | ------ | ----------- | ------- | -------- | -------------- | ------------------------ |
+| direct | 500    | 10          | 500      | 0      | 139.2 req/s | 68.5 ms | 83.1 ms  | **121.3 ms**   | **5.70**                 |
+| queued | 500    | 10          | 500      | 0      | 50.8 req/s  | 43.9 ms | 414.6 ms | **5,548.9 ms** | **5.70** (consumer meta) |
+
+Stored rows in both runs: 500 `website_event`, 50 `session`, 50 `visitor`
+(1.20 observable rows per event). `rows_written` includes D1 index writes and
+is the cost driver; both paths wrote the same 5.70 rows per event, so the queue
+does not reduce write cost — only the timing of the writes changes.
+
+**Decision (measured, not assumed): direct is the default.** The queue returns
+faster at p50 (43.9 ms vs 68.5 ms) but its tail is 45× worse locally under a
+10-way burst (p99 5,548.9 ms vs 121.3 ms), throughput is lower (50.8 vs 139.2
+req/s), and it gives up per-request cost telemetry. `INGEST_MODE=queued` stays
+implemented and tested for a future measured need; it is not enabled. Production
+behaviour (including Cloudflare's own queue batching) is **UNVERIFIED** until
+CF-5.
+
+Reproduce:
+
+```bash
+pnpm cf:dev                                  # direct
+node scripts/cf-load.mjs --events 500 --concurrency 10 --mode direct
+pnpm cf:dev --var INGEST_MODE:queued         # queued
+node scripts/cf-load.mjs --events 500 --concurrency 10 --mode queued
+```
+
+---
+
 Date: 2026-11-06
 Environment: local Linux, single Next.js production process (`next start`),
 PostgreSQL 17 at `localhost:5433`, no Redis, no ClickHouse, no external CDN.

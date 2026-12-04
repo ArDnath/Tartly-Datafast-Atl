@@ -1,12 +1,10 @@
 import { beforeEach, expect, test, vi } from 'vitest';
 
-const queryRaw = vi.fn();
+const rawQuery = vi.fn();
 
 vi.mock('@/lib/prisma', () => ({
   default: {
-    client: {
-      $queryRaw: queryRaw,
-    },
+    rawQuery: rawQuery,
   },
 }));
 
@@ -19,7 +17,7 @@ beforeEach(() => {
 });
 
 test('allows requests up to the limit', async () => {
-  queryRaw.mockResolvedValue([{ count: 5, expires_at: new Date(Date.now() + 60_000) }]);
+  rawQuery.mockResolvedValue([{ count: 5, expires_at: new Date(Date.now() + 60_000) }]);
 
   await expect(
     consumeRateLimit({ key: 'login:ip:one', limit: 5, windowSeconds: 60 }),
@@ -31,7 +29,7 @@ test('allows requests up to the limit', async () => {
 });
 
 test('blocks requests over the limit and returns a retry window', async () => {
-  queryRaw.mockResolvedValue([{ count: 6, expires_at: new Date(Date.now() + 30_000) }]);
+  rawQuery.mockResolvedValue([{ count: 6, expires_at: new Date(Date.now() + 30_000) }]);
 
   await expect(
     consumeRateLimit({ key: 'login:ip:one', limit: 5, windowSeconds: 60 }),
@@ -42,13 +40,23 @@ test('blocks requests over the limit and returns a retry window', async () => {
 });
 
 test('fails open if the counter store is unavailable', async () => {
-  queryRaw.mockRejectedValue(new Error('database unavailable'));
+  rawQuery.mockRejectedValue(new Error('database unavailable'));
 
   await expect(
     consumeRateLimit({ key: 'login:ip:one', limit: 5, windowSeconds: 60 }),
   ).resolves.toMatchObject({
     allowed: true,
   });
+});
+
+test('accepts a string timestamp from D1 as well as a Date from PostgreSQL', async () => {
+  rawQuery.mockResolvedValue([
+    { count: 1, expires_at: new Date(Date.now() + 60_000).toISOString() },
+  ]);
+
+  await expect(
+    consumeRateLimit({ key: 'login:ip:one', limit: 5, windowSeconds: 60 }),
+  ).resolves.toMatchObject({ allowed: true, remaining: 4, retryAfterSeconds: 60 });
 });
 
 test('builds scoped keys and hashes subjects', () => {

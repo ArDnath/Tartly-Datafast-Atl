@@ -56,7 +56,12 @@ export async function runQuery(queries: any) {
 
   const db = getDatabaseType();
 
-  if (db === POSTGRESQL) {
+  // PostgreSQL, or no URL at all. A Cloudflare Worker has no `DATABASE_URL`: its
+  // relational store is the D1 binding, reached through the Prisma adapter in
+  // `prisma.ts`. Before CF-3 this case fell through and every analytics read
+  // returned `undefined`. An unknown scheme (`mysql:`, say) still falls through,
+  // so a misconfiguration is not silently served by the wrong engine.
+  if (db === POSTGRESQL || db === undefined) {
     return queries[PRISMA]();
   }
 }

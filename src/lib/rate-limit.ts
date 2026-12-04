@@ -5,13 +5,18 @@ import prisma from '@/lib/prisma';
 const log = debug('tartly:rate-limit');
 
 /**
- * Fixed-window rate limiting backed by PostgreSQL.
+ * Fixed-window rate limiting backed by the primary database.
  *
  * A single atomic INSERT … ON CONFLICT statement keeps the counter correct
  * across concurrent requests and across server instances, which an in-memory
  * map cannot do on a serverless host. Redis (when configured) is used by the
  * event collector, but authentication limits deliberately do not depend on it
  * so a missing Redis deployment cannot disable brute-force protection.
+ *
+ * The statement is written once per dialect because `now()` and
+ * `make_interval` are PostgreSQL-only, and D1 stores Prisma's `DateTime` as an
+ * ISO-8601 string that SQLite's `datetime('now')` would not compare against
+ * correctly. The timestamps are therefore computed in JavaScript and bound.
  */
 
 export interface RateLimitResult {
@@ -20,6 +25,28 @@ export interface RateLimitResult {
   remaining: number;
   retryAfterSeconds: number;
 }
+
+const UPSERT_BODY = `
+  INSERT INTO rate_limit_bucket ("key", window_start, count, expires_at)
+  VALUES ({{key}}, {{now}}, 1, {{expiresAt}})
+  ON CONFLICT ("key") DO UPDATE SET
+    count = CASE
+      WHEN rate_limit_bucket.window_start <= {{staleBefore}}
+      THEN 1
+      ELSE rate_limit_bucket.count + 1
+    END,
+    window_start = CASE
+      WHEN rate_limit_bucket.window_start <= {{staleBefore}}
+      THEN {{now}}
+      ELSE rate_limit_bucket.window_start
+    END,
+    expires_at = CASE
+      WHEN rate_limit_bucket.window_start <= {{staleBefore}}
+      THEN {{expiresAt}}
+      ELSE rate_limit_bucket.expires_at
+    END
+  RETURNING count, expires_at
+`;
 
 export async function consumeRateLimit({
   key,
@@ -31,27 +58,16 @@ export async function consumeRateLimit({
   windowSeconds: number;
 }): Promise<RateLimitResult> {
   try {
-    const rows = await prisma.client.$queryRaw<Array<{ count: number; expires_at: Date }>>`
-      INSERT INTO rate_limit_bucket (key, window_start, count, expires_at)
-      VALUES (${key}, now(), 1, now() + make_interval(secs => ${windowSeconds}::double precision))
-      ON CONFLICT (key) DO UPDATE SET
-        count = CASE
-          WHEN rate_limit_bucket.window_start <= now() - make_interval(secs => ${windowSeconds}::double precision)
-          THEN 1
-          ELSE rate_limit_bucket.count + 1
-        END,
-        window_start = CASE
-          WHEN rate_limit_bucket.window_start <= now() - make_interval(secs => ${windowSeconds}::double precision)
-          THEN now()
-          ELSE rate_limit_bucket.window_start
-        END,
-        expires_at = CASE
-          WHEN rate_limit_bucket.window_start <= now() - make_interval(secs => ${windowSeconds}::double precision)
-          THEN now() + make_interval(secs => ${windowSeconds}::double precision)
-          ELSE rate_limit_bucket.expires_at
-        END
-      RETURNING count, expires_at
-    `;
+    // One instant for every timestamp keeps the three comparisons consistent.
+    const now = new Date();
+    const staleBefore = new Date(now.getTime() - windowSeconds * 1000);
+    const expiresAt = new Date(now.getTime() + windowSeconds * 1000);
+
+    const rows = (await prisma.rawQuery(
+      UPSERT_BODY,
+      { key, now, staleBefore, expiresAt },
+      'rate_limit.consume',
+    )) as Array<{ count: number; expires_at: Date | string }>;
 
     const row = rows[0];
     const count = Number(row?.count ?? 1);

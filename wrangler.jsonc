@@ -1,0 +1,68 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // ---------------------------------------------------------------------------
+  // Phase CF-0 entry point.
+  //
+  // In phase CF-2 this `main` switches to ".open-next/worker.js" so the full
+  // Next.js app runs on Workers via @opennextjs/cloudflare. Until then the
+  // foundation slice in cf/worker.ts owns the Worker so the D1 data layer can
+  // be built and proven without waiting for the whole app to be ported.
+  // ---------------------------------------------------------------------------
+  "name": "revenuelens",
+  "main": "cf/worker.ts",
+  "compatibility_date": "2026-11-17",
+  "compatibility_flags": [
+    // Required by @opennextjs/cloudflare for the Next.js app in CF-2, and gives
+    // this slice Buffer / node:crypto access today.
+    "nodejs_compat",
+    // OpenNext requirement; harmless for the slice.
+    "global_fetch_strictly_public"
+  ],
+
+  "observability": { "enabled": true },
+
+  // -------------------------------------------------------------------------
+  // D1 — the primary relational store. Replaces PostgreSQL for tenant data.
+  // Create with:  npx wrangler d1 create revenuelens
+  // Then paste the printed database_id below.
+  // -------------------------------------------------------------------------
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "revenuelens",
+      "database_id": "25164b97-1834-4ab0-8ddf-6101fea830b1",
+      "migrations_dir": "cf/migrations"
+    }
+  ],
+
+  // -------------------------------------------------------------------------
+  // NOT YET BOUND — declared here as the migration inventory so each phase
+  // only has to uncomment and create. Commands are in
+  // docs/architecture/CLOUDFLARE_MIGRATION.md §4.
+  // -------------------------------------------------------------------------
+
+  // Replaces Redis (website config cache, auth session cache, collector limits).
+  // "kv_namespaces": [{ "binding": "CACHE", "id": "<kv namespace id>" }],
+
+  // Replaces in-memory/PG blobs: session replay chunks (gzip payloads must not
+  // live in the relational tenant tables — AGENTS.md rule 5).
+  // "r2_buckets": [{ "binding": "REPLAY", "bucket_name": "revenuelens-replay" }],
+
+  // Replaces Kafka for the ingest buffer and the attribution job queue.
+  // CF-1 implements both paths and picks one by measurement; create the queue
+  // with:  npx wrangler queues create revenuelens-events
+  "queues": {
+    "producers": [{ "binding": "EVENT_QUEUE", "queue": "revenuelens-events" }],
+    "consumers": [{ "queue": "revenuelens-events", "max_batch_size": 100, "max_retries": 5 }]
+  }
+
+  // Replaces croner in-process cron (src/features/system/cron) — 5 jobs today.
+  // "triggers": { "crons": ["0 3 * * *", "15 3 * * *", "30 3 * * *", "45 3 * * *", "0 4 * * *"] },
+
+  // Replaces ClickHouse for high-volume event time-series (optional).
+  // "analytics_engine_datasets": [{ "binding": "EVENTS_AE", "dataset_name": "revenuelens_events" }],
+
+  // OpenNext incremental cache (CF-2 only).
+  // "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+}

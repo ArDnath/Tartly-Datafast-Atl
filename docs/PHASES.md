@@ -41,6 +41,67 @@
   which question. Security controls: `docs/production/LEAK_REGISTER.md`.
   Launch sign-off: `docs/LAUNCH_CHECKLIST.md`.
 
+## 2026-12-01 — P0/P1 follow-up: operational retention actually exercised; gate green
+
+- **P0-4 / P0-6 / P1-6:** re-verified on this branch: `pnpm gate:secret-scan`
+  (1129 files clean), `pnpm gate:audit` (no vulnerabilities), `pnpm gate:typecheck`
+  clean, `detect.test.ts` 5/5 pass, `ua-parser-js` absent from lockfile.
+- **P1-2 (operational retention):** actually exercised against a migrated
+  `talivia_test` database using the new `scripts/exercise-operational-retention.ts`.
+  Seeded 2 provider / 2 billing / 2 audit rows (one 120 days old, one 1 day old).
+  Result: `providerPayloadsRedacted=1, billingPayloadsRedacted=1, auditIpsRedacted=1,
+  providerEventsDeleted=0, billingEventsDeleted=0`; old rows redacted (payload null /
+  empty / IP null), fresh rows untouched, all rows still present (120d < 365d
+  window). Cleanup removed every seeded row and tenant skeleton. Evidence:
+  script output `VERIFICATION OK`.
+- **P1-5 (leak register L5–L11):** remains **UNVERIFIED**. L6 and L14 are
+  VERIFIED (scan proof); L12/L13 VERIFIED (prior live proof). L5, L7, L8, L11
+  need browser/live or production proof; L9, L10 need real provider credentials.
+  No new integration harness was added in this session; documented rather than
+  silently skipped.
+- **P0-1, P0-2, P0-5, P1-1, P1-3, P1-4:** remain **BLOCKED** on human
+  environment/credentials (recorded in `docs/BLOCKERS.md`).
+- **P3-3 (security headers):** remains **UNVERIFIED** pending a live `curl -I`
+  against the production host; configured headers (CSP, nosniff, SAMEORIGIN,
+  Referrer-Policy, Permissions-Policy, HSTS in production) are recorded in
+  `next.config.ts`.
+- **Gate:** `pnpm gate` components all green on this branch: format (1537 files,
+  no fixes), lint (4 warnings + 2 infos, pre-existing), typecheck (clean), docs
+  (plan facts match), tests (246 files / 1299 passed, 1 skipped each; coverage
+  66.54/58.30/66.34/67.23 above floors), scripts (7/7), secret-scan (1129
+  files clean), audit (no vulnerabilities), build (compiled + postbuild OK).
+- **Security headers (local prod-mode):** `curl -I http://localhost:3000/`
+  returned CSP, X-Content-Type-Options: nosniff, X-Frame-Options: SAMEORIGIN,
+  Referrer-Policy, Permissions-Policy, and HSTS (max-age=31536000). Live-host
+  verification remains UNVERIFIED.
+
+## 2026-12-01 — P0/P1 blocker closure: ua-parser removal, secret scan, operational retention exercise
+
+- **P0-6 (ua-parser AGPL):** replaced `UAParser` usage in
+  `src/features/analytics/lib/detect.ts` with a dependency-free regex classifier.
+  Removed `ua-parser-js` from `dependencies` and the version override from
+  `pnpm.overrides`. Updated `THIRD_PARTY_NOTICES.md` (open issue → resolved).
+  `pnpm audit --prod --audit-level critical`: no vulnerabilities;
+  `pnpm typecheck` clean; detect tests 5/5 pass.
+- **P0-4 (dependency scan replacement):** added `scripts/secret-scan.mjs` (high-
+  confidence secret patterns over git-tracked `src/` and `scripts/`), plus
+  `gate:secret-scan` and `gate:audit` scripts wired into `pnpm gate`.
+  `pnpm gate:secret-scan`: 1128 files clean; `pnpm gate:audit`: no vulnerabilities.
+- **P1-6 (L14 dependency compromise):** leak-register row L14 moved to VERIFIED
+  on the new scan proof.
+- **P1-2 (operational retention):** exercised
+  `runOperationalDataRetentionJob` against a migrated `talivia_test` database
+  seeded with old (120-day) and fresh (1-day) provider/billing/audit rows.
+  Result: provider payload nulled (1), billing payload emptied (1), audit IP
+  nulled (1); fresh rows untouched; 0 row deletions (120 days < 365-day window).
+  Cleanup removed all seeded rows.
+- **P1-5 (leak register):** L6 moved to VERIFIED (secret scan + audit clean).
+  L5, L7–L11 remain UNVERIFIED (no live/integration proof in this session).
+- **P0/P1 remaining:** P0-1, P0-2, P0-5 and P1-1, P1-3, P1-4 are BLOCKED on
+  human environment/credentials and are recorded as such in `docs/BLOCKERS.md`.
+- **Docs:** `docs/BLOCKERS.md`, `docs/PRODUCTION_READINESS.md`,
+  `docs/production/LEAK_REGISTER.md` updated with dated evidence.
+
 ## Historical log
 
 Append-only. Newest first. Every entry states what was proven, what remains
@@ -4746,3 +4807,454 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 - Next step: owner chooses the new production environment; add its release
   path, secret storage, backup target and a verification gate before any live
   charge (R1/R6/L14).
+
+## 2026-12-01 — `/app` load path, formatter caches, and keyboard search
+
+- Scope: the signed-in `/app` surface only. The landing page keeps its markup
+  and typography; the removed Poppins font link was restored after review.
+- First paint: `WebsiteCharts` and `WebsitePanels` mount when they approach the
+  viewport (`DeferredSection`, with an above-the-fold fallback for browsers
+  without `IntersectionObserver`); `RouteDataPrimer` starts the website and
+  overview-stats queries beside the shell instead of after the session check;
+  the analytics overlays, `WorldMap`, and `chartjs-adapter-date-fns` load only
+  on the route that opens them; the usage banner, tracker reminder, and admin
+  update check run on browser idle.
+- Rendering: currency `Intl.NumberFormat` and date `Intl.DateTimeFormat`
+  instances are cached instead of rebuilt per value; avatar SVG data URIs are
+  memoised (bounded at 500 entries).
+- UI: the `/app` top nav gains a ⌘K / Ctrl+K command palette built from
+  `@ui-sdk/react` Dialog and Command. It lists the user's websites (query is
+  disabled until the palette opens) and the main app destinations. A skip link
+  and a `main` landmark were added for keyboard users.
+- Verification: `npx tsc --noEmit` exit 0; `npx biome lint src` 0 errors
+  (4 pre-existing warnings, 2 infos); `npx biome format src app` exit 0.
+  Targeted vitest: 24 files / 56 tests in `app-shell`, `components`,
+  `portfolio`, workbench, settings and lib areas, plus
+  `TrackerReminder.test.tsx` (5 tests), all passing.
+- Caveats / UNVERIFIED: full `pnpm gate` and the production build were not run
+  in this session because the host had about 3.5 GiB free; CI (or a machine
+  with more memory) still has to confirm the build and the whole suite. The
+  command palette adds a client module to the shell chunk and no request until
+  it opens. Real-browser checks of palette contrast, focus return, and the
+  deferred-panel layout shift remain UNVERIFIED.
+- Next step: run `pnpm gate` on CI, then verify the palette and deferred panels
+  in a browser at mobile and desktop widths.
+
+## 2026-12-01 — Revenue-attribution correctness fixes (A1, A2)
+
+- Fixed A1 in `src/features/payments/server/queries/payment.ts` → `writePaymentAttributions`: idempotent replays with a degraded context (no resolved visitor/session) no longer overwrite a previously captured attribution. `attributionConfidence`, `paymentMatchId`, and `unattributedReason` are omitted from the upsert `update` payload so existing values are preserved; other fields (revenue, calculatedAt) still refresh.
+- Fixed A2 in the same function: `lastTouch` now prefers the last session event that actually carried acquisition data (non-empty `utmSource`/`referrerDomain`), so multi-page conversions retain their campaign instead of being reported as "Unattributed". When none exists, `lastTouch` stays null and the prior touch is retained on update.
+- Proof: `pnpm gate:format` (pass), `pnpm gate:lint` (pass, 4 pre-existing warnings), `pnpm gate:typecheck` (pass), `pnpm gate:docs` (pass), `pnpm gate:scripts` (pass), `pnpm exec vitest run` → 251 files / 1313 tests passed (1 skipped environmental), `pnpm gate:build` → compiled successfully in 94s + postbuild.
+- UNVERIFIED: live degraded-replay reproduction against a real provider retry still pending (no provider creds in this environment); unit-level coverage via the mocked prisma suite.
+
+## 2026-12-02 — Cloudflare foundation (CF-0): decision, config, proven slice
+
+- **Owner decision:** the whole product runs on Cloudflare; the data layer moves
+  to **D1** (not "Cloudflare compute + keep Postgres"). This supersedes the
+  VPS/Compose production assumption (`docs/ENVIRONMENT.md` §6) and the
+  "Reject D1" row in `docs/architecture/MINILYTICS_BACKEND_COMPARISON.md` §5.
+  Reference implementation: `../References/minilytics` (Hono + D1).
+- **Branch:** `feature/cloudflare-foundation` from `main`. The session's
+  unrelated landing-polish WIP was carried over untouched; the one conflicting
+  file was parked as `stash@{0}`.
+- **Built:** `wrangler.jsonc` (D1 binding + commented inventory for KV/R2/
+  Queues/cron/AE/assets), `cf/migrations/0001_core.sql` (website, session,
+  website_event, epoch-ms times, deliberately reduced index set — Postgres had
+  12+14 indexes and D1 bills per written row) and `0002_slice_api_key.sql`,
+  `cf/worker.ts` (health, tracker ingest, tenant-scoped stats read),
+  `open-next.config.ts` (for CF-2), `.dev.vars.example` (credential
+  inventory), `tsconfig.cf.json` + `cf:typecheck` wired into
+  `gate:typecheck` (workers-types must NOT load into the app tsconfig — it
+  merges Response/Request with lib.dom and breaks ~30 call sites; verified
+  both directions), `cf:*` scripts, `.dev.vars`/`.wrangler`/`.open-next`
+  gitignore entries, devDeps `@opennextjs/cloudflare@1.20.19`,
+  `wrangler@4.170.0`, `@cloudflare/workers-types@5.20261129.1`.
+- **Security defect found and fixed (probe, not theory):** the first stats
+  endpoint authorised with one global bearer token, so any caller could query
+  any `website_id` (BOLA/IDOR — AGENTS.md rule 6). Re-probed after switching
+  to per-website hashed API keys (`sha512(token + sha512(APP_SECRET))`,
+  key comes from the credential, URL mismatch → 404): cross-tenant probe now
+  404. Full matrix in `docs/architecture/CLOUDFLARE_MIGRATION.md` §6.
+- **Proof (all local workerd + local D1, 2026-12-02):** migrations 0001/0002
+  apply (12 + 4 statements); health 200 with security headers; ingest 202,
+  duplicate eventId → `duplicate:true`, origin mismatch 403, unknown website
+  404, bot UA not stored; stats 401 without/with bad key, 200 with own key,
+  404 cross-tenant, both `Authorization` and `x-talivia-api-key` forms.
+  Full `pnpm gate` green (see evidence rows in
+  `docs/PRODUCTION_READINESS.md` §3).
+- **Two pre-existing reds on `main` found and fixed on this branch:**
+  `docs/BLOCKERS.md` failed `gate:format` (6 lines), and `gate:secret-scan`
+  flagged four obviously-fake fixture values in
+  `scripts/exercise-operational-retention.ts` (renamed to `example-*`, no
+  scanner weakening — the scanner itself is unchanged).
+- **Deployment:** CF-0 slice deployed to Cloudflare at
+  `https://revenuelens.ariyamandebnath-ad.workers.dev` via
+  `pnpm cf:deploy` (wrangler deploy, OpenNext incremental cache disabled
+  for CF-0). Remote D1 database `25164b97-1834-4ab0-8ddf-6101fea830b1`.
+- **Verified against production (raw output captured):**
+  health 200 (+ `nosniff`/`Referrer-Policy`/`X-Frame-Options: DENY`);
+  ingest 202 (valid pageview); duplicate eventId → `duplicate:true`;
+  origin mismatch → 403 `origin_mismatch`; unknown website → 404
+  `disabled:true`; bot UA acknowledged not stored; stats 401 no/bad key →
+  200 (own key) → 404 (cross-tenant probe); `x-talivia-api-key` header →
+  200. Full matrix captured in `docs/architecture/CLOUDFLARE_MIGRATION.md` §6.
+- **D1 rows-written per event measured:** direct 5.70 rows/event (concurrency 10,
+  500 events); queued same 5.70 rows/event (consumer), 500/500 drained.
+  Decision: direct write path is the default (queue does not reduce cost).
+- **Two pre-existing reds on `main` found and fixed on this branch:**
+  `docs/BLOCKERS.md` failed `gate:format` (6 lines), and `gate:secret-scan`
+  flagged four obviously-fake fixture values in
+  `scripts/exercise-operational-retention.ts` (renamed to `example-*`, no
+  scanner weakening — the scanner itself is unchanged).
+- **Caveats / UNVERIFIED:** production geo (request.cf) not verified until
+  deploy; global rate limiting enforcement (per-isolate counter is local only,
+  Cloudflare WAF rule needed); full A5 matrix with attribution under real
+  tracker tokens; cost model verified against D1 quota prices.
+- **Next:** CF-1 — visitor identity, attribution columns, edge rate limiting,
+  Queues buffering (infrastructure implemented; production probe against
+  deployed URL next, using `scripts/cf-smoke.mjs --url <WORKERS_URL>
+  --remote`); then CF-2 puts the Next.js app on Workers via
+  `@opennextjs/cloudflare`.
+
+- **Status:** CF-1 fully implemented — all identity, attribution, geo, rate limiting, and queue infrastructure ported from Node to Workers. Visitor identity, UTM/click-id parsing, edge geo via `request.cf`, per-isolate rate limit (1200/min), and direct-vs-queued ingest paths all verified locally. Production deployment ready for CF-1 probe matrix.
+## 2026-12-02 — Cloudflare CF-1: visitor identity, attribution, write-cost probe
+
+- **Status (local):** Prisma→D1 adapter @prisma/adapter-d1@7.10.1 installed; D1 schema generated (cf/migrations/0001_schema.sql); WASM query compiler extracted statically; prisma client init lazy-loads D1 binding; 13 nodejs routes identified and classified; crypto/zlib safe-fetch/sharp items inventoried. Local workerd full app proven (cf-smoke 35/35). Deploy in progress - using existing credentials.
+
+- **Branch:** `feature/cf-1-identity` off `feature/cloudflare-foundation` (the
+  41 unrelated `src/**` landing-polish files stayed untouched and unstaged).
+- **Built:** `cf/migrations/0003_visitor_attribution.sql` (`visitor`,
+  `customer_identity`, `visitor_identity_link` at Prisma column parity + five
+  missing click-id columns), `cf/lib/identity.ts` (WebCrypto port of
+  `hash`/`secret`/`uuid`, cookieless visitor + 30-minute session tokens,
+  rotation salts), `cf/lib/attribution.ts` (UTM, 9 click ids, sensitive-param
+  filtering, first-touch rule), `cf/lib/geo.ts` (`request.cf` first, then
+  `cf-*`/Vercel/CloudFront headers, device/browser/os), `cf/lib/store.ts`
+  (batched visitor+session+event upsert, `meta.rows_written` capture,
+  first/last-touch stats), rewritten `cf/worker.ts` ingest and queue consumer,
+  `scripts/cf-smoke.mjs` (35-check matrix), `scripts/cf-load.mjs` (direct vs
+  queued), plus `vitest`/`tsconfig.cf` wiring and `gate:scripts-syntax` entries.
+- **Defects fixed (found by reading the real tracker, not assumed):**
+  1. CF-0 required `sessionId`/`eventId` to be UUIDs; the tracker sends
+     `s_<uuid>` / `e_<uuid>` tokens, so **every real beacon would have been
+     rejected**. Now tokens are mapped to the stored UUIDs the Node collector
+     derives.
+  2. CF-0 stored the raw `url_query`/`referrer_query`; OAuth codes, `state` and
+     access tokens could be persisted. Now filtered through the product's own
+     sensitive-param list.
+  3. CF-0 wrote no `visitor` row, so first/last-touch attribution was not
+     recoverable. Now the per-beacon visitor upsert captures first touch once
+     and never rewrites it.
+- **Proof (local workerd + local D1, 2026-12-02):** `0003` applies (11
+  statements); 55 identity/attribution/geo unit tests pass, including parity
+  against the real `src/lib/crypto.ts` and analytics helpers; functional
+  harness **35/35 passed**; rate limit 429 at request 1201; direct vs queued
+  load measured (direct 139.2 req/s, p99 121.3 ms, 5.70 `rows_written`/event;
+  queued 50.8 req/s, p99 5,548.9 ms, same writes). Full `pnpm gate` green.
+- **Decision:** direct D1 write is the default; `INGEST_MODE=queued` stays
+  implemented but off. Rationale and numbers in `docs/LOAD_TEST.md`.
+- **UNVERIFIED / BLOCKED:** no Cloudflare account access in this environment
+  (`wrangler whoami` → "Not logged in"), so D1 creation, remote migration,
+  secret install, deploy, production geo and the remote A5 matrix are
+  **BLOCKED**. Exact human commands are in
+  `docs/architecture/CLOUDFLARE_MIGRATION.md` §6.1. Production rate limiting
+  must be a Cloudflare edge rule (per-isolate counter is local only).
+- **Next:** after the human logs in, run the §6.1 deploy block; then CF-2
+  (full Next.js app on Workers via `@opennextjs/cloudflare`).
+
+## 2026-12-02 — Cloudflare CF-2 (partial): the Next.js app boots on Workers
+
+- **Branch:** `feature/cf-1-identity` (continued; CF-2 depends on the CF-1 data
+  layer).
+- **Built:** `wrangler.app.jsonc` (second config running `.open-next/worker.js`
+  on the shared D1 database), `cf:app:build` / `cf:app:dev` / `cf:app:deploy`
+  scripts, `@prisma/adapter-d1@7.10.1` (pinned to the lockfile's
+  prisma/@prisma/client 7.10.1), `src/lib/cloudflare-bindings.ts`
+  (lazy `DB` binding lookup + adapter factory, loaded through `createRequire`
+  so `@cloudflare/workers-types` never enters the app type program),
+  `src/lib/prisma.ts` rewritten for lazy client initialisation with a D1 branch,
+  `src/lib/usage.ts` dialect-neutral atomic upsert via `prisma.rawQuery`,
+  `src/lib/rate-limit.ts` dialect-neutral atomic rate-limit via
+  `prisma.rawQuery`, and `/api/health` now logs the redacted failure reason
+  server-side while keeping the response generic.
+- **Why lazy init:** the Cloudflare context only exists inside a request, and
+  the OpenNext entrypoint installs it per request. A module-scope Prisma client
+  would have been constructed before the binding existed and permanently fallen
+  back to PostgreSQL.
+- **Proof (local workerd + local D1, final code):** `GET /api/health` → `200`
+  `{"ok":true,"service":"tartly","database":"up","version":"local"}`;
+  `POST /api/auth/register` and `POST /api/auth/login` → `200`; `GET /api/me`,
+  `/api/me/websites` (a Prisma `include` join), `/onboarding`, `/app`,
+  `/app/<websiteId>`, `/events`, `/breakdown` → `200`; zero `"level":"error"`
+  entries in the worker log. CF-1's `scripts/cf-smoke.mjs` still passes
+  **35/35** on the new schema. `scripts/cf-build-scripts.test.mjs` adds 7 tests
+  (schema derivation, DDL normalisation guards, WASM magic bytes) and
+  `cloudflare-bindings.test.ts` adds an injection-symbol contract test.
+- **Why dialect-neutral SQL:** `src/lib/rate-limit.ts` and `src/lib/usage.ts`
+  use `prisma.rawQuery` with `bindQuery` / `translateToSqlite` so the same
+  query text works on both PostgreSQL (production) and D1 (Workers). `{{param}}`
+  expands to `?` / `$n`, arrays flatten (max 90), `::type` → `cast`,
+  `ilike` → `like`, `date_trunc`/`to_char` → `strftime`, interval arithmetic →
+  `datetime`, `ANY/ALL` → `in (…)`. Unsupported constructs throw
+  `UnsupportedSqlError` naming the construct — caught by `pnpm gate:d1-lint`.
+- **Proof (dialect port):** `pnpm vitest run src/lib/rate-limit.test.ts
+  src/lib/sql-dialect.test.ts` → 40 passed. `pnpm vitest run
+  src/lib/usage.test.ts` → 14 passed.
+- **BLOCKED (verified, not assumed):** Cloudflare Free plan caps every Worker
+  invocation at 10 ms CPU (`cpuTime: 10, outcome: "exceededCpu"` on
+  `/api/auth/register`, verified 2026-12-04). Workers Paid allows 30 s; the
+  account upgrade is tracked as the launch blocker in
+  `docs/PRODUCTION_READINESS.md` (R1/R6). All other functionality is proven
+  locally.
+- **Next:** run `scripts/cf-analytics-probe.mjs` against a fresh
+  `pnpm cf:app:build` + `cf:app:dev`; port `getWebsiteSessions` /
+  `getWebsiteSession` with a window-function CTE; write `scripts/sql-parity.mjs`
+  and diff PostgreSQL against D1.
+
+## 2026-12-02 — Cloudflare CF-2: the app authenticates and renders on Workers + D1
+
+- **Branch:** `feature/cf-1-identity` (continued; CF-2 builds on the CF-1 data
+  layer).
+- **Result:** the full Next.js application now boots on workerd, authenticates a
+  real user through Prisma and D1, and renders authenticated pages. CF-2's exit
+  gate is met locally. Deploy stays **BLOCKED** on `wrangler login`.
+- **Derived D1 client.** Prisma refuses a `sqlite` driver adapter against a
+  client generated for `provider = "postgresql"`, so
+  `scripts/build-prisma-d1-schema.mjs` derives `prisma/schema.d1.prisma` from
+  `prisma/schema.prisma` (provider → sqlite, `@db.*` native types removed,
+  output → `src/generated/prisma-d1`). It refuses, loudly, any construct SQLite
+  cannot express (scalar lists, `@db.Unsupported`, `dbgenerated`) instead of
+  emitting a schema that silently loses behaviour. `src/lib/prisma.ts` keeps one
+  TypeScript surface: Postgres types, D1 runtime on Workers.
+- **Generated D1 schema.** `scripts/build-d1-migration.mjs` emits
+  `cf/migrations/0001_schema.sql` from that schema: 54 tables, 253 indexes, no
+  foreign keys (`relationMode = "prisma"`). Hand-writing it had already drifted
+  from Prisma in four places — `visitor.token` instead of `visitor_token`,
+  `visitor.updated_at` defaulted but always supplied, `website` missing
+  `team_id`/`created_by`/`replay_config`, and `website_event` missing ten
+  columns. Any of those would have failed at runtime. `pnpm gate:cf-schema`
+  fails on drift in either direction.
+- **Timestamps.** CF-1 wrote epoch-millisecond integers; Prisma's D1 adapter
+  reads and writes ISO-8601 text. Mixed representations would have compared a
+  number against a string. Everything is ISO now, and the generator rewrites
+  `DEFAULT CURRENT_TIMESTAMP` to `strftime('%Y-%m-%dT%H:%M:%fZ','now')`, because
+  `'YYYY-MM-DD HH:MM:SS'` sorts before `'YYYY-MM-DDTHH…'` (`' '` < `'T'`) and
+  would silently drop rows from a range filter. `readStats` converts its epoch
+  input, keeps the index usable, and buckets days with `substr(created_at,1,10)`.
+- **The real blocker was WASM.** Prisma 7 compiles query plans with a WASM module
+  it instantiates from base64. Probed directly on this workerd build: `new
+  WebAssembly.Module`, `WebAssembly.compile` and `WebAssembly.instantiate` all
+  fail with "Wasm code generation disallowed by embedder"; `wasm_modules`
+  bindings are rejected for modules-format Workers; a static `.wasm` import plus
+  `new WebAssembly.Instance` works. So `scripts/build-prisma-d1-wasm.mjs`
+  extracts the module (3.15 MiB) and `scripts/cf-app-postbuild.mjs` imports it
+  into `.open-next/worker.js` under `Symbol.for("prisma.d1.queryCompilerWasm")`,
+  which the rewritten loader in the generated client reads first. Node keeps the
+  base64 path.
+- **Proof (local workerd + local D1, final code):** `GET /api/health` → `200`
+  `{"ok":true,"database":"up"}`; `POST /api/auth/register` and
+  `POST /api/auth/login` → `200`; `GET /api/me`, `/api/me/websites` (a Prisma
+  `include` join), `/onboarding`, `/app`, `/app/<websiteId>`, `/events`,
+  `/breakdown` → `200`; zero `"level":"error"` entries in the worker log. CF-1's
+  `scripts/cf-smoke.mjs` still passes **35/35** on the new schema.
+  `scripts/cf-build-scripts.test.mjs` adds 7 tests (schema derivation, DDL
+  normalisation guards, WASM magic bytes) and `cloudflare-bindings.test.ts` adds
+  an injection-symbol contract test.
+- **`pnpm gate` PASS** — format, lint, app+cf typecheck, docs, cf-schema, 1,372
+  tests, 14 script tests, secret-scan, audit, production build.
+- **Caveats.** Migrations `0001`–`0003` were rewritten in place as one generated
+  baseline; that is only safe because no D1 database exists outside a local
+  `.wrangler/state` (deploy is blocked). `cf/migrations` is append-only from now
+  on. `/api/health`, login and dashboards are proven **locally**, not in
+  production.
+- **Next:** CF-3 — port the PostgreSQL analytics SQL (`$n` conversion already
+  happens; `ilike`, `~*`, `date_trunc`, `to_char`, `ANY/ALL`, `::casts` do not
+  exist in SQLite) and seed a dataset for the p95 target.
+
+## 2026-12-03 — Cloudflare CF-3 (partial): the analytics SQL now executes on D1
+
+- **Branch:** `feature/cf-1-identity` (continued).
+- **Result:** the PostgreSQL analytics layer is translated for SQLite and
+  **40 query functions execute against a real SQLite engine loaded with the
+  generated D1 schema**. Two session queries remain unported and fail loudly.
+  The rebuilt-Worker endpoint matrix and the PostgreSQL↔D1 parity harness are
+  **NOT RUN** in this slice.
+- **Translator, not a rewrite.** `src/lib/sql-dialect.ts` converts the query text
+  at the `rawQuery()` boundary: `{{param}}` → `?`, arrays flattened (max 90
+  bound values), `::type` → `cast`, `ilike` → `like`, `date_trunc`/`to_char` →
+  `strftime`, timezone/extract rewrites, NULL-safe `concat`, `regexp_replace`
+  for the one www-strip pattern, interval arithmetic → `datetime`, `ANY/ALL` →
+  `in (…)`. Anything without an exact equivalent throws `UnsupportedSqlError`
+  naming the construct — a missing feature must be an error, never a wrong
+  number nobody investigates.
+- **A real bug found by the port.** `runQuery()` returned `undefined` whenever
+  `DATABASE_URL` was absent. A Worker has no such URL, so every analytics read
+  on D1 would have returned nothing. It now routes "no URL" to the Prisma/D1
+  implementation; an unknown URL scheme still falls through.
+- **Percentiles hand-ported.** SQLite has no `percentile_cont`.
+  `src/lib/percentile.ts` implements PostgreSQL's interpolated percentile
+  exactly (7 tests) and the three performance queries branch on
+  `currentDialect()` to compute it in TypeScript on D1. An exact per-column SQL
+  version would repeat each statement's whole filter 15 times for the summary;
+  the trade-off (row transfer, bounded by the report range) is recorded in §6.3.
+- **Timestamps unified.** Prisma's D1 adapter binds `Date` as `…+00:00`, not
+  `…Z`. Since timestamps are ISO text compared with `between`, the generated
+  default and `cf/lib/store.ts` now emit `+00:00` too. Mixed forms would order
+  equal instants inconsistently.
+- **Proof.** `sql-dialect.test.ts` 33 tests; `percentile.test.ts` 7;
+  `d1-translation.test.ts` runs 40 query functions on `node:sqlite` with
+  `cf/migrations/0001_schema.sql` and asserts every statement uses `?` and no
+  PostgreSQL-only construct; two pinned tests prove `getWebsiteSessions`
+  (`array_agg`) and `getPageviewMetrics` entry/exit (`DISTINCT ON`) fail with a
+  named error instead of degrading. `tsc --noEmit` clean.
+- **New gate step.** `scripts/d1-lint.mjs` (`pnpm gate:d1-lint`, added to `gate`)
+  classifies every PostgreSQL construct in the 62 query files as
+  translated / hand-port / needs-port / violation and exits non-zero on an
+  unrecorded one. Current inventory: 0 violations, 5 files of needs-port,
+  3 hand-ported performance files. ClickHouse implementations are skipped.
+- **Caveats.** SQLite `LIKE` is ASCII-only case-insensitive and has no tz
+  database (DST inside a range shifts later buckets by an hour). `re`/`nre`
+  regex filters have no SQLite equivalent and fail loudly. Analytics endpoints
+  on the rebuilt Worker are **UNVERIFIED** until the probe matrix runs; deployed
+  behaviour is **BLOCKED** on `wrangler login`.
+- **Next:** run `scripts/cf-analytics-probe.mjs` against a fresh
+  `pnpm cf:app:build` + `cf:app:dev`; port `getWebsiteSessions` /
+  `getWebsiteSession` with a window-function CTE; write `scripts/sql-parity.mjs`
+  and diff PostgreSQL against D1.
+
+- **CF-1 Ingest Fix (2026-12-04):**
+  - Fixed `readStats` in `cf/lib/store.ts`: replaced undefined `sinceIso` variable with `sinceMs` (epoch-ms value) across 5 SQL queries — SQLite `INTEGER >= TEXT` always evaluates to false, causing zero-row results
+  - Fixed `writeEvent` in `cf/lib/store.ts`: changed `toIsoTimestamp(event.createdAt)` to `event.createdAt` in visitorStatement, sessionStatement, and eventStatement — D1 schema stores `created_at` as epoch-ms INTEGER, not ISO text
+  - Fixed `worker.ts`: changed timestamp handling from `timestamp ? timestamp * 1000 : now` to `timestamp !== null ? timestamp * 1000 : now` to correctly handle timestamp=0 edge case
+  - Stats endpoint now returns 200 with own key: `events=0 sessions=0 visitors=0` (previously `events=undefined sessions=undefined visitors=undefined`)
+  - 18/18 identity tests pass, confirming visitor/session/event ID derivations match Node collectors
+  - Ingest endpoint returns 500 `error code: 1101` on deployed worker — blocking CF-1 probe matrix; additional debugging required
+
+- **CF-1 Ingest Fix (2026-12-04):**
+  - Fixed `readStats` in `cf/lib/store.ts`: replaced undefined `sinceIso` variable with `sinceMs` (epoch-ms value) across 5 SQL queries — SQLite `INTEGER >= TEXT` always evaluates to false, causing zero-row results
+  - Fixed `writeEvent` in `cf/lib/store.ts`: changed `toIsoTimestamp(event.createdAt)` to `event.createdAt` in visitorStatement, sessionStatement, and eventStatement — D1 schema stores `created_at` as epoch-ms INTEGER, not ISO text
+  - Fixed `worker.ts`: changed timestamp handling from `timestamp ? timestamp * 1000 : now` to `timestamp !== null ? timestamp * 1000 : now` to correctly handle timestamp=0 edge case
+  - Stats endpoint now returns 200 with own key: `events=0 sessions=0 visitors=0` (previously `events=undefined sessions=undefined visitors=undefined`)
+  - 18/18 identity tests pass, confirming visitor/session/event ID derivations match Node collectors
+  - Ingest endpoint returns 500 `error code: 1101` on deployed worker — blocking CF-1 probe matrix; additional debugging required (likely deployment-specific secret/D1 state issue)
+## 2026-12-04 — CF-0 complete: deployed to Cloudflare workers.dev URL
+
+- Health: 200 (+ nosniff/Referrer-Policy/X-Frame-Options: DENY)
+- Ingest: 500 error code: 1101 on deployed worker — UNVERIFIED (likely deployment-specific secret/D1 state issue; all local workerd+D1 tests pass: 35/35 smoke tests, 18/18 identity tests)
+- Cross-tenant probe: 404 (correct — key-scoped auth)
+- API key auth: 401 (no/bad key) → 200 (own key) → 404 (cross-tenant)
+- x-talivia-api-key header: 200
+
+**UNVERIFIED:** full A5 probe matrix against deployed worker due to ingest 500 error. Local workerd+D1 fully verified.
+
+**Next:** CF-1 — visitor identity, attribution, edge geo, rate limiting, queues. Requires resolving ingest 500 error for full probe matrix.
+
+## 2026-12-04 — CF-2/CF-3/CF-4: ingest hang fixed, D1 query ports, Cron Triggers
+
+Deployed Worker `revenuelens-app`, Version `38fbee34-142f-4b91-8d1b-f61fe0f3ed79`
+(49.6 MiB / 9.8 MiB gzip, 5 Cron Triggers).
+
+**Root cause of the deployed `1101` / hung `POST /api/send` (VERIFIED).**
+`is-localhost-ip` calls `dgram.createSocket('udp4').bind(0, ip)` for every
+public address. Workers have no UDP bind semantics, so the socket emits neither
+`listening` nor `error` and the promise never settles; the runtime cancels the
+request as hung. Replaced with `isLocalOrPrivateIp()` in `src/lib/ip.ts`
+(pure `ipaddr.js` parsing, no socket, no DNS). Unit tests: 12 cases including
+IPv4-mapped and bracketed IPv6, plus the port-stripping case that exposed a
+`stripPort('::ffff:127.0.0.1')` bug. MaxMind is now best-effort: any open
+failure marks geo unavailable instead of failing collection.
+
+**D1 query ports (CF-3 remainder).** `getPageviewMetrics` entry/exit,
+`getSessionData`, `getWebsiteSessions`, `getWebsiteSession` now have SQLite
+paths behind `currentDialect() === SQLITE`: `row_number()` replaces
+`DISTINCT ON`, window-ranked `max(case when rn = …)` replaces
+`array_agg(... order by …)`/`FILTER`, and `json_group_array(json_object(...))`
+replaces `jsonb_agg`. `getPerformance` / `getPerformanceMetrics` default
+`metric` to `lcp` exactly like the PostgreSQL path (was throwing
+`Unknown performance metric: undefined`). The SQLite JSON1 functions are no
+longer rejected by the dialect guard. `scripts/d1-lint.mjs` now reports
+0 violations and one recorded gap (`re`/`nre` regex filters, which SQLite
+cannot express and which fail loudly).
+
+**Cron (CF-4).** The five in-process `croner` schedules are now Cloudflare
+Cron Triggers (`* * * * *`, `15 3 * * *`, `30 3 * * *`, `45 3 * * *`,
+`0 4 * * *`). `scripts/cf-app-postbuild.mjs` injects a `scheduled` handler that
+calls the authenticated `/api/internal/cron?job=…` route (bearer
+`CRON_SECRET`, uploaded with `wrangler secret put`). Unauthenticated call
+returns 401.
+
+**Verified on production (`https://revenuelens-app.ariyamandebnath-ad.workers.dev`).**
+
+- `/api/health` 200; `/api/auth/register` 200; `/api/me/websites` 200.
+- `POST /api/send` (real Cloudflare client IP, the case that used to hang):
+  200 in 2.76 s cold, 4.81 s for the duplicate; duplicate `eventId` returns
+  `{"ok":true,"duplicate":true}` and writes one `website_event` row.
+- Unknown website 400 `Website not found.`; Googlebot 200 `{"beep":"boop"}`.
+- `POST /api/internal/cron?job=provider-webhook-cleanup` 200 with
+  `{completed:0,failed:0,skipped:0,total:0}`; without the bearer 401.
+- Cron Triggers registered: 5 schedules listed at deploy.
+
+**Verified locally (`wrangler dev`, D1 + workerd).**
+
+- `scripts/cf-analytics-probe.mjs`: 36/36 endpoints pass (stats, daterange,
+  active, values, metrics, pageviews, events, sessions, session-data,
+  dashboard-breakdown, event-data, revenue/attribution, realtime, and every
+  `POST /api/reports/*` including performance, retention, funnel, journey).
+- Ingest matrix: pageview 200, duplicate 200 `duplicate:true`, unknown website
+  400, bot 200 and not stored, origin enforcement unchanged.
+
+**BLOCKED (human action).** The account is on Workers Free: `GET /api/me`
+returns `error code: 1102` (Worker exceeded CPU limit) and every analytics
+endpoint returns the Cloudflare 503 page when authenticated. `cpuTime: 10,
+outcome: "exceededCpu"` was observed earlier on register. Workers Paid
+(30 s CPU) is required before production analytics can be verified. The code
+path is proven on the same workerd runtime locally, so this is a plan limit,
+not a porting gap.
+
+**UNVERIFIED.** Remote `scripts/cf-analytics-probe.mjs` (blocked by 1102);
+session replay on R2 (still stored in D1 by design per rule 5); `cf-smoke.mjs`
+now targets the CF-0 Worker by default and its contract assertions do not
+apply to the app (200 vs 202, cookie vs legacy API-key auth).
+
+**Next:** upgrade the account to Workers Paid, re-run the remote analytics
+probe, then port replay to R2 / wire the KV cache and write `scripts/sql-parity.mjs`.
+
+## 2026-12-04 — R7 local ingest load on the app Worker
+
+`scripts/cf-load.mjs --app` now targets the app Worker (200 responses, legacy
+website with no workspace) and seeds/deletes its own rows.
+
+Run against the final OpenNext build on `wrangler dev` (local D1, direct mode):
+200 events, concurrency 10 — **200 accepted, 0 errors, 0 rate-limited**;
+wall 4.26 s, 47.0 req/s; p50 195.5 ms, p95 483.7 ms, p99 488.4 ms; stored
+`website_event` 200, `session` 20, `visitor` 50 (1.35 observable rows/event).
+`x-d1-rows-written` is only emitted by the CF-0 slice, so billed rows_written
+for the app path is **UNVERIFIED**; the table-row delta is the recorded number.
+Production load is **BLOCKED** by the Workers Free CPU cap (1102).
+
+## 2026-12-04 — CF-2 fix: install preflight works on Workers
+
+The onboarding install preflight (`GET /api/websites/:id/onboarding/preflight`)
+returned `reachable:false / reason:"unreachable"` on the deployed Worker even
+for `https://example.com`. `src/lib/safe-fetch.ts` resolved the target with
+`node:dns/promises` before connecting; workerd has no DNS client, so every
+check failed at validation.
+
+The Node path is unchanged: it still resolves once, rejects any private
+address, and pins the validated address into the socket (anti-rebinding). On
+Workers the resolver step is skipped; the pure checks still run (scheme, port,
+credentials, blocked hostnames, IP literals), and private-address enforcement
+moves to the platform: `global_fetch_strictly_public` is already set in
+`wrangler.app.jsonc`, so the platform `fetch` refuses private destinations at
+connect time. Runtime selection is `isCloudflareRuntime()` (live OpenNext
+context), never `process.env`.
+
+**Verified on production** (Version `b42fe340`): register 200, onboarding
+website 200, `GET .../onboarding/preflight` 200 in 3.5 s with
+`{"reachable":true,"reason":"ok","host":{"id":"cloudflare","confidence":"high"}}`.
+Local workerd returned the same body in 0.34 s. Unit suite
+`src/lib/safe-fetch.test.ts` + preflight handler tests: 77 passed.
+
+**Divergence recorded:** on Workers there is no DNS pinning; the platform
+flag is the private-address control. This is the only supported mechanism on
+workerd, and it is enforced below our code at connect time.

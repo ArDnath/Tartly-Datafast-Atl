@@ -129,6 +129,17 @@ export default withNextIntl({
   outputFileTracingRoot: workspaceRoot,
   allowedDevOrigins: ['127.0.0.1', 'localhost'],
   output: 'standalone',
+  // The production build compiles an already type-checked tree: `pnpm
+  // gate:typecheck` runs `tsc --noEmit` (app + cf) before this build. Letting
+  // Next run a second full type program pushes this 7 GB machine into the OOM
+  // killer (SIGKILL 137) during `cf:app:build`. Keep the separate gate as the
+  // authority; do not remove it from `gate`.
+  typescript: { ignoreBuildErrors: true },
+  // Next defaults to one worker per core (11 here), and each page-data worker
+  // holds the route graph; that is what pushed this 7 GB build host into the
+  // OOM killer during `cf:app:build`. Two workers keep peak memory bounded
+  // without serialising the build.
+  experimental: { cpus: 2 },
   devIndicators: false,
   async headers() {
     return headers;

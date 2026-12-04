@@ -1,0 +1,119 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+
+  // ---------------------------------------------------------------------------
+  // Full Next.js application on Workers (phase CF-2), via
+  // @opennextjs/cloudflare. `pnpm cf:app:build` produces `.open-next/worker.js`
+  // and this config runs it, either locally (`pnpm cf:app:dev`) or deployed
+  // (`pnpm cf:app:deploy`).
+  //
+  // It is a SECOND config on purpose: `wrangler.jsonc` still serves the CF-0/CF-1
+  // foundation slice (`cf/worker.ts`), which is the proven data layer. The two
+  // share the same D1 database_id, so both see the same local `.wrangler/state`.
+  // They are merged into one Worker in CF-6, once the whole app is ported.
+  // ---------------------------------------------------------------------------
+  "name": "revenuelens-app",
+  "main": ".open-next/worker.js",
+  "compatibility_date": "2026-11-17",
+  "compatibility_flags": ["nodejs_compat", "global_fetch_strictly_public"],
+
+  "observability": { "enabled": true },
+
+  // Runtime configuration. Secrets are NOT here: they are uploaded with
+  // `wrangler secret put` and read from `process.env` at request time.
+  // `NEXTJS_ENV` selects the OpenNext env mode; the bundle's compiled env file
+  // is emptied by scripts/cf-app-postbuild.mjs so `.env` never ships.
+  "vars": {
+    "APP_URL": "https://revenuelens-app.ariyamandebnath-ad.workers.dev",
+    "NEXTJS_ENV": "production"
+  },
+
+  // CPU: the Free plan caps every invocation at 10 ms (`cpuTime: 10,
+  // outcome: "exceededCpu"` on /api/auth/register, 2026-12-04). Workers Paid
+  // defaults to 30 s, which is what password hashing, Prisma's query compiler
+  // and server rendering need. Setting `limits.cpu_ms` is rejected on Free
+  // ("CPU limits are not supported for the Free plan", code 100328), so the
+  // limit is left to the platform and the account upgrade is tracked as the
+  // launch blocker in docs/PRODUCTION_READINESS.md (R1/R6).
+
+  // Do not let esbuild inline OpenNext's module tree into one ~55 MB module.
+  // V8 parses a bundle's whole source at startup (1 s CPU limit), and the
+  // 46 MB server-function graph was enough to be rejected with "Script startup
+  // exceeded CPU time limit" (verified 2026-12-03). With the tree kept as
+  // modules, `.open-next/worker.js` only parses its middleware shell at startup
+  // and the server function is compiled when its dynamic import runs on the
+  // first request.
+  "no_bundle": true,
+  "find_additional_modules": true,
+  "base_dir": ".open-next",
+
+  // The OpenNext server bundle's sourcemap is ~68 MiB encoded, over the
+  // Workers 60 MiB sourcemap cap (error 10021). Keep stack traces from the
+  // bundle itself; observability still captures logs and exceptions.
+  "upload_source_maps": false,
+
+  // Static assets produced by the OpenNext build.
+  "assets": { "directory": ".open-next/assets", "binding": "ASSETS" },
+
+  // Prisma's SQLite query compiler is a WASM module and Workers cannot compile
+  // WASM at runtime. `scripts/cf-app-postbuild.mjs` (part of `pnpm cf:app:build`)
+  // copies it next to the worker and the OpenNext entrypoint imports it
+  // dynamically on the first query; this rule compiles it at deploy time. See
+  // docs/architecture/CLOUDFLARE_MIGRATION.md §6.3.
+  //
+  // `rules` REPLACES wrangler's defaults, so `find_additional_modules` would
+  // only upload WASM unless the reachable ES modules are listed explicitly.
+  // The globs cover exactly the module graph reachable from
+  // `.open-next/worker.js`; the rest of `.open-next` (Next's un-bundled
+  // standalone tree, 27 MiB gzipped) is already inlined in `handler.mjs` and
+  // would exceed the Workers module limit.
+  "rules": [
+    {
+      "type": "ESModule",
+      "globs": [
+        "worker.js",
+        "cloudflare/**/*.js",
+        "cloudflare/**/*.mjs",
+        "middleware/*.mjs",
+        ".build/durable-objects/*.js",
+        "server-functions/**/handler.mjs",
+        "prisma-query-compiler.mjs"
+      ],
+      "fallthrough": true
+    },
+    { "type": "CompiledWasm", "globs": ["**/*.wasm"], "fallthrough": true }
+  ],
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "revenuelens-app",
+      "database_id": "5c38d942-94ba-4163-a006-47738abd9cf5",
+      "migrations_dir": "cf/migrations"
+    }
+  ],
+
+  // Next.js ISR cache and session replay blobs.
+  "r2_buckets": [
+    {
+      "binding": "NEXT_INC_CACHE_R2_BUCKET",
+      "bucket_name": "revenuelens-next-cache"
+    },
+    { "binding": "REPLAY", "bucket_name": "revenuelens-replay" }
+  ],
+
+  // Replaces Redis for the website-config cache and collector rate limits.
+  // Created with: npx wrangler kv namespace create revenuelens-cache
+  "kv_namespaces": [{ "binding": "CACHE", "id": "48b5c54bec87421081a06b99ad524279" }],
+
+  // The five in-process `croner` jobs from src/features/system/cron, expressed
+  // as Cron Triggers (UTC). scripts/cf-app-postbuild.mjs adds the `scheduled`
+  // handler that maps each expression to /api/internal/cron?job=…
+  "triggers": {
+    "crons": ["* * * * *", "15 3 * * *", "30 3 * * *", "45 3 * * *", "0 4 * * *"]
+  }
+
+  // Bindings that the app needs but are not wired yet (each is a CF-3..CF-4
+  // task and is tracked in docs/architecture/CLOUDFLARE_MIGRATION.md §4):
+  // "kv_namespaces", "r2_buckets", "triggers", "queues".
+}

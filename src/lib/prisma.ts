@@ -2,10 +2,20 @@ import { PrismaPg } from '@prisma/adapter-pg';
 import { readReplicas } from '@prisma/extension-read-replicas';
 import debug from 'debug';
 import { PrismaClient } from '@/generated/prisma/client';
+// The D1 runtime client. Prisma refuses to pair a driver adapter with a client
+// generated for a different provider, so the Workers path uses a client
+// generated from `prisma/schema.d1.prisma` (see
+// `scripts/build-prisma-d1-schema.mjs`). Both are generated from the same
+// models, so the application code sees one shape; the cast at the construction
+// site is the only place that knows there are two.
+import { PrismaClient as D1PrismaClient } from '@/generated/prisma-d1/client';
+import { createD1Adapter, getD1Binding, isD1Runtime } from './cloudflare-bindings';
 import { DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS, SESSION_COLUMNS } from './constants';
 import { isValidTimezone, normalizeTimezone } from './date';
 import { withDbRetry } from './db-retry';
+import { logger } from './logger';
 import { filtersObjectToArray } from './params';
+import { bindQuery, currentDialect } from './sql-dialect';
 import type { Operator, QueryFilters, QueryOptions } from './types';
 
 const log = debug('talivia:prisma');
@@ -276,35 +286,47 @@ async function rawQuery(sql: string, data: Record<string, any>, name?: string): 
     log('PARAMETERS:\n', data);
     log('NAME:\n', name);
   }
-  const params = [];
   const schema = getSchema();
 
   if (schema) {
-    await withDbRetry(() => client.$executeRawUnsafe(`SET search_path TO "${schema}";`));
+    await withDbRetry(() => resolveClient().$executeRawUnsafe(`SET search_path TO "${schema}";`));
   }
 
-  const query = sql?.replaceAll(/\{\{\s*(\w+)(::\w+)?\s*}}/g, (...args) => {
-    const [, name, type] = args;
-
-    const value = data[name];
-
-    params.push(value);
-
-    return `$${params.length}${type ?? ''}`;
-  });
+  // The query text stays PostgreSQL; the D1 runtime gets a bound SQLite
+  // statement. `bindQuery` throws `UnsupportedSqlError` for a construct it
+  // cannot translate faithfully, so a missing feature is a loud error and never
+  // a quietly wrong number.
+  const { sql: query, params } = bindQuery(sql, data, currentDialect());
 
   // Analytics reads are idempotent, so retrying a suspended Neon compute is safe.
-  if (process.env.DATABASE_REPLICA_URL && '$replica' in client) {
-    return withDbRetry(() => client.$replica().$queryRawUnsafe(query, ...params));
+  if (process.env.DATABASE_REPLICA_URL && '$replica' in resolveClient()) {
+    return withDbRetry(() => (resolveClient() as any).$replica().$queryRawUnsafe(query, ...params));
   }
-  return withDbRetry(() => client.$queryRawUnsafe(query, ...params));
+
+  try {
+    return await withDbRetry(() => resolveClient().$queryRawUnsafe(query, ...params));
+  } catch (error) {
+    // A translated query that fails on D1 is a porting gap, and the only way to
+    // fix it is to see the statement. Log the SQL text and the parameter count,
+    // never the values: they identify a tenant and a visitor.
+    if (isD1Runtime()) {
+      logger.error('analytics.query_failed', {
+        name,
+        parameters: params.length,
+        message: error instanceof Error ? error.message : String(error),
+        sql: query.slice(0, 2000),
+      });
+    }
+
+    throw error;
+  }
 }
 
 async function pagedQuery<T>(model: string, criteria: T, filters?: QueryFilters) {
   const { page = 1, pageSize, orderBy, sortDescending = false, search } = filters || {};
   const size = +pageSize || DEFAULT_PAGE_SIZE;
 
-  const data = await client[model].findMany({
+  const data = await resolveClient()[model].findMany({
     ...criteria,
     ...{
       ...(size > 0 && { take: +size, skip: +size * (+page - 1) }),
@@ -318,7 +340,7 @@ async function pagedQuery<T>(model: string, criteria: T, filters?: QueryFilters)
     },
   });
 
-  const count = await client[model].count({ where: (criteria as any).where });
+  const count = await resolveClient()[model].count({ where: (criteria as any).where });
 
   return { data, count, page: +page, pageSize: size, orderBy, search };
 }
@@ -341,11 +363,14 @@ async function pagedRawQuery(
     .filter(n => n)
     .join('\n');
 
-  const count = await rawQuery(`select count(*) as num from (${query}) t`, queryParams).then(
-    res => res[0].num,
-  );
+  // Go through the exported object, not the module-local function, so every
+  // statement in the layer shares one seam (instrumentation and the D1
+  // translation test both rely on it).
+  const count = await api
+    .rawQuery(`select count(*) as num from (${query}) t`, queryParams)
+    .then(res => res[0].num);
 
-  const data = await rawQuery(`${query}${statements}`, queryParams, name);
+  const data = await api.rawQuery(`${query}${statements}`, queryParams, name);
 
   return { data, count, page: +page, pageSize: size, orderBy };
 }
@@ -377,16 +402,70 @@ function getSearchParameters(query: string, filters: Record<string, any>[]) {
 }
 
 function transaction(input: any, options?: any) {
+  const client = resolveClient();
+
+  // D1 has no interactive transactions: a Worker cannot hold a transaction open
+  // across separate D1 calls (verified on workerd 2026-12-04: "Cloudflare D1
+  // does not support interactive transactions"). The callback therefore runs
+  // against the client directly, so each statement commits on its own. Call
+  // sites that must be atomic are refactored to the array form below, which D1
+  // executes as one batch. The array form is a real transaction on both engines.
+  if (isD1Runtime() && typeof input === 'function') {
+    return input(client);
+  }
+
   return client.$transaction(input, options);
 }
 
 function getSchema() {
+  // D1 has no schemas, and on Workers the inlined DATABASE_URL is not a
+  // reachable engine (see isD1Runtime()).
+  if (isD1Runtime() || !process.env.DATABASE_URL) {
+    return null;
+  }
+
   const connectionUrl = new URL(process.env.DATABASE_URL);
 
   return connectionUrl.searchParams.get('schema');
 }
 
+/**
+ * The Cloudflare D1 client (CF-2). D1 is SQLite behind Prisma's official
+ * `@prisma/adapter-d1`, so model queries and `$queryRaw` templates work; the
+ * PostgreSQL-specific raw analytics SQL is ported in CF-3.
+ */
+function getD1Client(db: NonNullable<ReturnType<typeof getD1Binding>>) {
+  const logQuery = process.env.LOG_QUERY;
+
+  const d1Client = new D1PrismaClient({
+    adapter: createD1Adapter(db) as never,
+    errorFormat: 'pretty',
+    ...(logQuery ? PRISMA_LOG_OPTIONS : {}),
+  });
+
+  if (logQuery) {
+    (d1Client as unknown as { $on: (event: string, cb: (...args: unknown[]) => void) => void }).$on(
+      'query',
+      log,
+    );
+  }
+
+  const baseClient = d1Client as unknown as PrismaClient;
+
+  log('Prisma initialized (D1)');
+  globalThis[PRISMA] ??= baseClient;
+
+  return baseClient;
+}
+
 function getClient() {
+  // Workers first: on Cloudflare there is no DATABASE_URL, and the binding is
+  // only visible inside a request context.
+  const d1 = getD1Binding();
+  if (d1) {
+    return getD1Client(d1);
+  }
+
   const url = process.env.DATABASE_URL;
   const replicaUrl = process.env.DATABASE_REPLICA_URL;
   const logQuery = process.env.LOG_QUERY;
@@ -454,10 +533,21 @@ function getClient() {
   return extended;
 }
 
-const client = (globalThis[PRISMA] || getClient()) as ReturnType<typeof getClient>;
+type PrismaClientLike = ReturnType<typeof getClient>;
 
-export default {
-  client,
+/**
+ * Lazily resolve the client. On Workers the binding only exists inside a
+ * request, so the client must not be constructed at module evaluation time
+ * (the OpenNext entrypoint installs the Cloudflare context per request).
+ */
+function resolveClient(): PrismaClientLike {
+  return (globalThis[PRISMA] as PrismaClientLike) || getClient();
+}
+
+const api = {
+  get client() {
+    return resolveClient();
+  },
   transaction,
   getAddIntervalQuery,
   getCastColumnQuery,
@@ -473,3 +563,5 @@ export default {
   parseFilters,
   rawQuery,
 };
+
+export default api;

@@ -1,10 +1,9 @@
 import path from 'node:path';
 import { browserName, detectOS } from 'detect-browser';
 import ipaddr from 'ipaddr.js';
-import isLocalhost from 'is-localhost-ip';
 import maxmind from 'maxmind';
-import { UAParser } from 'ua-parser-js';
-import { getIpAddress, stripPort } from '@/lib/ip';
+import { getIpAddress, isLocalOrPrivateIp, stripPort } from '@/lib/ip';
+import { logger } from '@/lib/logger';
 import { safeDecodeURIComponent } from '@/lib/url';
 
 const MAXMIND = 'maxmind';
@@ -38,11 +37,28 @@ const PROVIDER_HEADERS = [
 ];
 
 export function getDevice(userAgent: string, screen: string = '') {
-  const { device } = UAParser(userAgent);
+  // Permissive, dependency-free device classification. We deliberately avoid
+  // ua-parser-js (AGPL-3.0-or-later) here; only a coarse type is needed for
+  // analytics breakdowns, so a small regex heuristic is sufficient and keeps
+  // the bundle free of copyleft code.
+  const ua = (userAgent || '').toLowerCase();
+
+  let type = 'desktop';
+  if (/tablet|ipad|playbook|silk(?!.*mobile)/i.test(ua)) {
+    type = 'tablet';
+  } else if (
+    /mobile|iphone|ipod|android.*mobile|windows phone|blackberry|opera mini|iemobile/i.test(ua)
+  ) {
+    type = 'mobile';
+  } else if (/smarttv|smart-tv|googletv|appletv|hbbtv|pov_tv|netcast/i.test(ua)) {
+    type = 'smarttv';
+  } else if (/wearable|watch/i.test(ua)) {
+    type = 'wearable';
+  } else if (/console|xbox|playstation|nintendo/i.test(ua)) {
+    type = 'console';
+  }
 
   const [width] = screen.split('x');
-
-  const type = device?.type || 'desktop';
 
   if (type === 'desktop' && screen && +width <= 1920) {
     return 'laptop';
@@ -68,8 +84,9 @@ function decodeHeader(s: string | undefined | null): string | undefined | null {
 }
 
 export async function getLocation(ip: string = '', headers: Headers, skipHeaders: boolean) {
-  // Ignore local ips
-  if (!ip || (await isLocalhost(ip))) {
+  // Ignore local ips. Pure parsing, never a socket: `is-localhost-ip` binds a
+  // UDP socket for public addresses, which hangs on Workers (see lib/ip.ts).
+  if (!ip || isLocalOrPrivateIp(ip)) {
     return null;
   }
 
@@ -101,12 +118,20 @@ export async function getLocation(ip: string = '', headers: Headers, skipHeaders
     try {
       globalThis[MAXMIND] = await maxmind.open(path.resolve(dir, 'GeoLite2-City.mmdb'));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
-        globalThis[MAXMIND_UNAVAILABLE] = true;
-        return null;
+      // The database is optional. Locally it may be missing (ENOENT); on
+      // Workers the file is not bundled at all and `fs` can fail with an
+      // unsupported-module error. Either way geo enrichment is skipped rather
+      // than failing the whole collection request. Cloudflare's own
+      // `cf-ipcountry` header is the primary source and is handled above.
+      globalThis[MAXMIND_UNAVAILABLE] = true;
+
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        logger.warn('geo.database.unavailable', {
+          message: error instanceof Error ? error.message : String(error),
+        });
       }
 
-      throw error;
+      return null;
     }
   }
 

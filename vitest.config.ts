@@ -19,7 +19,7 @@ export default defineConfig({
     // UI interaction tests run slower under full parallel load; the default
     // 5s and then 15s produced flaky timeouts without any assertion failure.
     testTimeout: 30000,
-    include: ['src/**/*.test.{ts,tsx}'],
+    include: ['src/**/*.test.{ts,tsx}', 'cf/**/*.test.ts'],
     setupFiles: ['./src/test/setup.ts'],
     env: {
       TZ: 'UTC',

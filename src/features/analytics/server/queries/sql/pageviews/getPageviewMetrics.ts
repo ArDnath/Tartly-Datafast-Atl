@@ -3,6 +3,7 @@ import { EVENT_COLUMNS, FILTER_COLUMNS, SESSION_COLUMNS } from '@/lib/constants'
 import { hasSubHourTimezoneOffset } from '@/lib/date';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import prisma from '@/lib/prisma';
+import { currentDialect, SQLITE } from '@/lib/sql-dialect';
 import type { QueryFilters } from '@/lib/types';
 
 const FUNCTION_NAME = 'getPageviewMetrics';
@@ -56,7 +57,29 @@ async function relationalQuery(
     const order = type === 'entry' ? 'asc' : 'desc';
     column = `x.${column}`;
 
-    entryExitQuery = `
+    // SQLite has no `distinct on`. A window function picks the same one row per
+    // session without changing the result: rank by time inside each session and
+    // keep rank 1.
+    entryExitQuery =
+      currentDialect() === SQLITE
+        ? `
+      join (
+        select session_id, url_path
+        from (
+          select
+            session_id,
+            url_path,
+            row_number() over (partition by session_id order by created_at ${order}) as rn
+          from website_event
+          where website_event.website_id = {{websiteId::uuid}}
+            and website_event.created_at between {{startDate}} and {{endDate}}
+            and website_event.event_type NOT IN (2, 5)
+        )
+        where rn = 1
+      ) x
+      on x.session_id = website_event.session_id
+    `
+        : `
       join (
         select distinct on (session_id)
           session_id,

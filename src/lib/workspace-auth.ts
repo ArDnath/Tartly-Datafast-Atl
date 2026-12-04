@@ -270,11 +270,8 @@ export async function createWorkspaceForUser({
 }): Promise<CreatedWorkspace> {
   const base = slugifyWorkspaceName(name);
   const candidate = slug || `${base}-${uuid().slice(0, 8)}`;
-  const runTransaction = prisma.client.$transaction.bind(prisma.client) as unknown as <T>(
-    fn: (tx: any) => Promise<T>,
-  ) => Promise<T>;
 
-  return runTransaction(async tx => {
+  return prisma.transaction(async (tx: any) => {
     const workspace = await tx.workspace.create({
       data: {
         id: uuid(),
