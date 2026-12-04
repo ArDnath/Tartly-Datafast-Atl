@@ -5305,3 +5305,21 @@ Typecheck green.
 
 **UNVERIFIED:** replay write/read against the deployed Worker. The account is
 still on Workers Free (10 ms CPU), so authenticated routes return `1102`.
+
+## 2026-12-04 — CF-4 R2 replay deployed
+
+Worker `revenuelens-app` redeployed with the R2 replay storage, Version
+`2819cd1a-c05c-4a7a-9470-a69013393aef`, 5 Cron Triggers.
+
+Post-deploy probes:
+
+| Probe                                                  | Result                         |
+| ------------------------------------------------------ | ------------------------------ |
+| `GET /api/health`                                      | 200 in 2.29 s, `database:"up"` |
+| `POST /api/send` (legacy website, real client IP)      | 200 in 4.27 s                  |
+| `POST /api/internal/cron?job=provider-webhook-cleanup` | 200 in 2.86 s with the bearer  |
+
+Replay write/read on the deployed Worker remains **UNVERIFIED**: the account is
+on Workers Free (10 ms CPU), so authenticated routes return `1102`. The same
+code path is proven on workerd locally (previous entry). The production R2
+bucket has the `replay-retention` lifecycle rule (prefix `replay/`, 30 days).
