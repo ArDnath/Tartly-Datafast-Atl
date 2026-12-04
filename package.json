@@ -73,7 +73,7 @@
     "cf:deploy": "wrangler deploy",
     "cf:types": "wrangler types --env-interface CloudflareEnv cloudflare-env.d.ts",
     "cf:typecheck": "tsc -p tsconfig.cf.json",
-    "cf:app:build": "rm -rf .next && opennextjs-cloudflare build && node scripts/cf-app-postbuild.mjs",
+    "cf:app:build": "rm -rf .next && SKIP_DB_CHECK=1 opennextjs-cloudflare build && node scripts/cf-app-postbuild.mjs",
     "cf:app:dev": "wrangler dev --config wrangler.app.jsonc --port 8790",
     "cf:app:deploy": "opennextjs-cloudflare deploy -- --config wrangler.app.jsonc",
     "build-db-client-d1": "node scripts/build-prisma-d1-schema.mjs && node scripts/build-prisma-d1-wasm.mjs",

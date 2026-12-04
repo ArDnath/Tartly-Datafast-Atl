@@ -3,7 +3,7 @@ import { SESSION_COLUMNS } from '@/lib/constants';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import { isPerformanceMetric, percentileCont } from '@/lib/percentile';
 import prisma from '@/lib/prisma';
-import { SQLITE, currentDialect } from '@/lib/sql-dialect';
+import { currentDialect, SQLITE } from '@/lib/sql-dialect';
 import type { QueryFilters } from '@/lib/types';
 import type { PerformanceParameters } from './getPerformance';
 
@@ -83,7 +83,7 @@ async function sqliteQuery(
   column: string,
   limit?: number,
 ): Promise<PerformanceMetricsData[]> {
-  const { startDate, endDate, metric } = parameters;
+  const { startDate, endDate, metric = 'lcp' } = parameters;
 
   if (!isPerformanceMetric(metric)) {
     throw new Error(`Unknown performance metric: ${metric}`);

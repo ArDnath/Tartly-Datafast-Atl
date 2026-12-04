@@ -15,6 +15,7 @@
  *   node scripts/cf-smoke.mjs                 # CF-0 checks + attribution checks
  *   node scripts/cf-smoke.mjs --no-attribution --no-rate-limit
  *   node scripts/cf-smoke.mjs --url https://revenuelens.xxx.workers.dev --remote
+ *   node scripts/cf-smoke.mjs --app   # read the app Worker's D1 instead
  *
  * Options:
  *   --url <origin>        default http://127.0.0.1:8787
@@ -43,6 +44,14 @@ const baseUrl = value('--url', process.env.CF_BASE_URL || 'http://127.0.0.1:8787
   '',
 );
 const remote = has('--remote');
+// This harness targets the CF-0 foundation Worker (`cf/worker.ts`). The full
+// Next.js app (wrangler.app.jsonc) has a different public contract — 200 not
+// 202, cookie auth, no legacy API keys — and is verified by
+// scripts/cf-analytics-probe.mjs plus the ingest matrix. `--app` only switches
+// which D1 database the seed/assertions read.
+const app = has('--app');
+const d1Name = app ? 'revenuelens-app' : 'revenuelens';
+const d1Config = app ? 'wrangler.app.jsonc' : 'wrangler.jsonc';
 const checkAttribution = !has('--no-attribution');
 const checkRateLimit = !has('--no-rate-limit');
 const keep = has('--keep');
@@ -91,7 +100,17 @@ const sha512 = input => createHash('sha512').update(input).digest('hex');
 const hashApiKey = token => sha512(token + sha512(appSecret));
 
 function sql(statement) {
-  const d1Args = ['wrangler', 'd1', 'execute', 'revenuelens', '--json', '--command', statement];
+  const d1Args = [
+    'wrangler',
+    'd1',
+    'execute',
+    d1Name,
+    '--json',
+    '--config',
+    d1Config,
+    '--command',
+    statement,
+  ];
   if (remote) d1Args.push('--remote');
 
   const output = execFileSync('npx', d1Args, {

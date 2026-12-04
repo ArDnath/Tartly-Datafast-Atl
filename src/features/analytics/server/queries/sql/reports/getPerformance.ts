@@ -1,13 +1,13 @@
 import clickhouse from '@/lib/clickhouse';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import {
-  PERFORMANCE_METRICS,
   isPerformanceMetric,
-  percentileCont,
+  PERFORMANCE_METRICS,
   type PerformanceMetric,
+  percentileCont,
 } from '@/lib/percentile';
 import prisma from '@/lib/prisma';
-import { SQLITE, currentDialect } from '@/lib/sql-dialect';
+import { currentDialect, SQLITE } from '@/lib/sql-dialect';
 import type { QueryFilters } from '@/lib/types';
 
 export interface PerformanceParameters {
@@ -146,7 +146,7 @@ async function sqliteQuery(
   parameters: PerformanceParameters,
   filters: QueryFilters,
 ): Promise<PerformanceResult> {
-  const { startDate, endDate, unit = 'day', timezone = 'utc', metric } = parameters;
+  const { startDate, endDate, unit = 'day', timezone = 'utc', metric = 'lcp' } = parameters;
 
   if (!isPerformanceMetric(metric)) {
     throw new Error(`Unknown performance metric: ${metric}`);

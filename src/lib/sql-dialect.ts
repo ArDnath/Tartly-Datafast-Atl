@@ -24,6 +24,8 @@
  * "produces the same answer", not "looks plausible".
  */
 
+import { isD1Runtime } from './cloudflare-bindings';
+
 export const POSTGRES = 'postgres';
 export const SQLITE = 'sqlite';
 
@@ -62,6 +64,13 @@ export function detectDialect(databaseUrl?: string | null): SqlDialect {
  * genuine hand-port (ordered-set aggregates) branch on this instead of guessing.
  */
 export function currentDialect(): SqlDialect {
+  // A live D1 binding wins over any inlined `DATABASE_URL`: Next copies the
+  // project's `.env` into the Worker bundle, so the URL is present on
+  // Cloudflare even though the engine there is SQLite.
+  if (isD1Runtime()) {
+    return SQLITE;
+  }
+
   return detectDialect(process.env.DATABASE_URL);
 }
 
@@ -555,7 +564,10 @@ const UNSUPPORTED: [string, RegExp][] = [
   ['regex match', /~[*]?/],
   ['regexp_replace', /regexp_replace\s*\(/i],
   ['array literal', /\barray\s*\[/i],
-  ['JSON function', /\b(?:json|jsonb)_\w+/i],
+  // SQLite has its own JSON1 functions (`json_object`, `json_group_array`,
+  // `json_extract`), which hand-ported queries use directly. Only the
+  // PostgreSQL-only aggregates/builders are a porting gap.
+  ['JSON function', /\b(?:jsonb_\w+|json_agg|json_build_object|json_object_agg)\b/i],
   ['unnest/lateral', /\b(?:unnest|generate_series|lateral)\b/i],
   ['ILIKE', /\bilike\b/i],
   ['date_trunc', /\bdate_trunc\s*\(/i],

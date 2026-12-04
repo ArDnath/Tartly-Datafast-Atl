@@ -1,9 +1,9 @@
 import path from 'node:path';
 import { browserName, detectOS } from 'detect-browser';
 import ipaddr from 'ipaddr.js';
-import isLocalhost from 'is-localhost-ip';
 import maxmind from 'maxmind';
-import { getIpAddress, stripPort } from '@/lib/ip';
+import { getIpAddress, isLocalOrPrivateIp, stripPort } from '@/lib/ip';
+import { logger } from '@/lib/logger';
 import { safeDecodeURIComponent } from '@/lib/url';
 
 const MAXMIND = 'maxmind';
@@ -84,8 +84,9 @@ function decodeHeader(s: string | undefined | null): string | undefined | null {
 }
 
 export async function getLocation(ip: string = '', headers: Headers, skipHeaders: boolean) {
-  // Ignore local ips
-  if (!ip || (await isLocalhost(ip))) {
+  // Ignore local ips. Pure parsing, never a socket: `is-localhost-ip` binds a
+  // UDP socket for public addresses, which hangs on Workers (see lib/ip.ts).
+  if (!ip || isLocalOrPrivateIp(ip)) {
     return null;
   }
 
@@ -117,12 +118,20 @@ export async function getLocation(ip: string = '', headers: Headers, skipHeaders
     try {
       globalThis[MAXMIND] = await maxmind.open(path.resolve(dir, 'GeoLite2-City.mmdb'));
     } catch (error) {
-      if ((error as NodeJS.ErrnoException)?.code === 'ENOENT') {
-        globalThis[MAXMIND_UNAVAILABLE] = true;
-        return null;
+      // The database is optional. Locally it may be missing (ENOENT); on
+      // Workers the file is not bundled at all and `fs` can fail with an
+      // unsupported-module error. Either way geo enrichment is skipped rather
+      // than failing the whole collection request. Cloudflare's own
+      // `cf-ipcountry` header is the primary source and is handled above.
+      globalThis[MAXMIND_UNAVAILABLE] = true;
+
+      if ((error as NodeJS.ErrnoException)?.code !== 'ENOENT') {
+        logger.warn('geo.database.unavailable', {
+          message: error instanceof Error ? error.message : String(error),
+        });
       }
 
-      throw error;
+      return null;
     }
   }
 

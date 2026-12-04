@@ -9,13 +9,13 @@ import { PrismaClient } from '@/generated/prisma/client';
 // models, so the application code sees one shape; the cast at the construction
 // site is the only place that knows there are two.
 import { PrismaClient as D1PrismaClient } from '@/generated/prisma-d1/client';
-import { createD1Adapter, getD1Binding } from './cloudflare-bindings';
+import { createD1Adapter, getD1Binding, isD1Runtime } from './cloudflare-bindings';
 import { DEFAULT_PAGE_SIZE, FILTER_COLUMNS, OPERATORS, SESSION_COLUMNS } from './constants';
 import { isValidTimezone, normalizeTimezone } from './date';
 import { withDbRetry } from './db-retry';
 import { logger } from './logger';
 import { filtersObjectToArray } from './params';
-import { bindQuery, detectDialect } from './sql-dialect';
+import { bindQuery, currentDialect } from './sql-dialect';
 import type { Operator, QueryFilters, QueryOptions } from './types';
 
 const log = debug('talivia:prisma');
@@ -296,7 +296,7 @@ async function rawQuery(sql: string, data: Record<string, any>, name?: string): 
   // statement. `bindQuery` throws `UnsupportedSqlError` for a construct it
   // cannot translate faithfully, so a missing feature is a loud error and never
   // a quietly wrong number.
-  const { sql: query, params } = bindQuery(sql, data, detectDialect(process.env.DATABASE_URL));
+  const { sql: query, params } = bindQuery(sql, data, currentDialect());
 
   // Analytics reads are idempotent, so retrying a suspended Neon compute is safe.
   if (process.env.DATABASE_REPLICA_URL && '$replica' in resolveClient()) {
@@ -309,7 +309,7 @@ async function rawQuery(sql: string, data: Record<string, any>, name?: string): 
     // A translated query that fails on D1 is a porting gap, and the only way to
     // fix it is to see the statement. Log the SQL text and the parameter count,
     // never the values: they identify a tenant and a visitor.
-    if (!process.env.DATABASE_URL) {
+    if (isD1Runtime()) {
       logger.error('analytics.query_failed', {
         name,
         parameters: params.length,
@@ -410,7 +410,7 @@ function transaction(input: any, options?: any) {
   // against the client directly, so each statement commits on its own. Call
   // sites that must be atomic are refactored to the array form below, which D1
   // executes as one batch. The array form is a real transaction on both engines.
-  if (!process.env.DATABASE_URL && typeof input === 'function') {
+  if (isD1Runtime() && typeof input === 'function') {
     return input(client);
   }
 
@@ -418,8 +418,9 @@ function transaction(input: any, options?: any) {
 }
 
 function getSchema() {
-  // D1 has no schemas, and the Workers runtime has no DATABASE_URL at all.
-  if (!process.env.DATABASE_URL) {
+  // D1 has no schemas, and on Workers the inlined DATABASE_URL is not a
+  // reachable engine (see isD1Runtime()).
+  if (isD1Runtime() || !process.env.DATABASE_URL) {
     return null;
   }
 

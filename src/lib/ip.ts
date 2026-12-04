@@ -61,6 +61,46 @@ function resolveIp(ip?: string | null) {
   }
 }
 
+/**
+ * True when an address must not be sent to a geo lookup: loopback, private,
+ * link-local, carrier-grade NAT, multicast, reserved, or unparseable.
+ *
+ * Replaces `is-localhost-ip`, which calls `dgram.createSocket(...).bind(0, ip)`
+ * for any public address. On Cloudflare Workers that UDP bind never emits
+ * `listening` or `error`, so the promise never settles and the request is
+ * cancelled as hung (verified in production 2026-12-04: `/api/send` timed out
+ * for every public client IP). This check is pure parsing — no socket, no DNS.
+ */
+export function isLocalOrPrivateIp(value?: string | null): boolean {
+  if (!value) {
+    return true;
+  }
+
+  let address: ipaddr.IPv4 | ipaddr.IPv6;
+
+  try {
+    address = ipaddr.parse(value);
+  } catch {
+    // A hostname is not resolved here: Workers have no DNS bind semantics, and
+    // callers pass a header-derived address. Retry once without a port, which
+    // is the only decoration a proxy adds.
+    const withoutPort = (stripPort(value) ?? value).replace(/^\[|\]$/g, '');
+
+    try {
+      address = ipaddr.parse(withoutPort);
+    } catch {
+      return false;
+    }
+  }
+
+  if (address.kind() === 'ipv6' && (address as ipaddr.IPv6).isIPv4MappedAddress()) {
+    address = (address as ipaddr.IPv6).toIPv4Address();
+  }
+
+  // Only `unicast` is a routable public address; everything else is skipped.
+  return address.range() !== 'unicast';
+}
+
 export function getIpAddress(headers: Headers) {
   const customHeader = process.env.CLIENT_IP_HEADER;
 

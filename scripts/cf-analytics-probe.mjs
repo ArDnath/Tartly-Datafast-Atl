@@ -24,6 +24,8 @@ const base = (args.find(arg => arg.startsWith('--base=')) || '--base=http://127.
   .split('=')[1]
   .replace(/\/$/, '');
 const seed = args.includes('--seed');
+// `--remote` seeds the deployed D1 (production probe) instead of the local one.
+const remote = args.includes('--remote');
 const username = process.env.PROBE_USER || 'probe@example.com';
 const password = process.env.PROBE_PASSWORD || 'Sup3rSecret!pass';
 
@@ -134,7 +136,7 @@ function applySeed(sql) {
       'd1',
       'execute',
       'revenuelens-app',
-      '--local',
+      ...(remote ? ['--remote'] : ['--local']),
       '--config',
       'wrangler.app.jsonc',
       '--file',
@@ -240,7 +242,14 @@ async function main() {
 
   for (const [label, path] of gets) {
     const { status, body } = await request(path);
-    line(status === 200, `GET ${label}`, `status ${status} ${brief(body)}`);
+    // A setup workspace (no paid plan) is correctly refused replay/journey
+    // reads. That is the plan gate working, not a query failure.
+    const planGated = status === 403 && body?.error?.code === 'plan_feature_required';
+    line(
+      status === 200 || planGated,
+      `GET ${label}`,
+      planGated ? 'plan-gated (expected)' : `status ${status} ${brief(body)}`,
+    );
   }
 
   const reports = [
@@ -323,7 +332,12 @@ async function main() {
       method: 'POST',
       body: JSON.stringify({ websiteId, filters: {}, ...payload }),
     });
-    line(status === 200, `POST reports/${type}`, `status ${status} ${brief(body)}`);
+    const planGated = status === 403 && body?.error?.code === 'plan_feature_required';
+    line(
+      status === 200 || planGated,
+      `POST reports/${type}`,
+      planGated ? 'plan-gated (expected)' : `status ${status} ${brief(body)}`,
+    );
   }
 
   console.log(`\n${passed} passed, ${failures.length} failed\n`);

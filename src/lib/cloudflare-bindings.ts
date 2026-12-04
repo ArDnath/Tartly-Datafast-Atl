@@ -78,6 +78,19 @@ export function getD1Binding(): D1Like | null {
   return null;
 }
 
+/**
+ * True when this process is the Workers runtime with a live D1 binding.
+ *
+ * Do NOT infer the runtime from `process.env.DATABASE_URL`: Next inlines the
+ * project's `.env` values into the Worker bundle, so on Cloudflare the variable
+ * is present and truthy even though there is no PostgreSQL to reach. Branching
+ * on it selected Prisma's interactive transactions (which D1 rejects) and the
+ * PostgreSQL SQL dialect. The binding is the only reliable signal.
+ */
+export function isD1Runtime(): boolean {
+  return getD1Binding() !== null;
+}
+
 /** Instantiate Prisma's official D1 adapter for a binding. */
 export function createD1Adapter(db: D1Like): unknown {
   const { PrismaD1 } = localRequire('@prisma/adapter-d1') as {

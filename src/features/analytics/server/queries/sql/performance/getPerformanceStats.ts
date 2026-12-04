@@ -1,8 +1,8 @@
 import clickhouse from '@/lib/clickhouse';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
-import { PERFORMANCE_METRICS, percentileCont } from '@/lib/percentile';
+import { type PERFORMANCE_METRICS, percentileCont } from '@/lib/percentile';
 import prisma from '@/lib/prisma';
-import { SQLITE, currentDialect } from '@/lib/sql-dialect';
+import { currentDialect, SQLITE } from '@/lib/sql-dialect';
 import type { QueryFilters } from '@/lib/types';
 
 export interface PerformanceStatsResult {

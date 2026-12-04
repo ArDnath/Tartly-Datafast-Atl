@@ -15,6 +15,10 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import prisma from '@/lib/prisma';
+import { bindQuery } from '@/lib/sql-dialect';
+// Not in the barrel: these are only reached through the report endpoints.
+import { getWebsiteEventStats } from './events/getWebsiteEventStats';
 import {
   getActiveVisitors,
   getBreakdown,
@@ -43,13 +47,13 @@ import {
   getUTM,
   getValues,
   getWebsiteDateRange,
+  getSessionData,
+  getWebsiteSession,
   getWebsiteSessionStats,
   getWebsiteSessions,
   getWebsiteStats,
   getWeeklyTraffic,
 } from './index';
-// Not in the barrel: these are only reached through the report endpoints.
-import { getWebsiteEventStats } from './events/getWebsiteEventStats';
 import { getAttribution } from './reports/getAttribution';
 import { getGoal } from './reports/getGoal';
 import { getPerformance } from './reports/getPerformance';
@@ -58,11 +62,10 @@ import { getRevenue } from './reports/getRevenue';
 import { getRevenueMetrics } from './reports/getRevenueMetrics';
 import { getRevenueSessions } from './reports/getRevenueSessions';
 import { getRevenueStats } from './reports/getRevenueStats';
-import { bindQuery } from '@/lib/sql-dialect';
-import prisma from '@/lib/prisma';
 
 const WEBSITE_ID = '22222222-2222-4222-8222-222222222222';
 const ORIGINAL_RAW_QUERY = prisma.rawQuery;
+const ORIGINAL_CLIENT_DESCRIPTOR = Object.getOwnPropertyDescriptor(prisma, 'client');
 
 const db = new DatabaseSync(':memory:');
 const statements: string[] = [];
@@ -140,6 +143,33 @@ beforeAll(() => {
   db.exec(readFileSync('cf/migrations/0001_schema.sql', 'utf8'));
   seed();
 
+  // The session lookups resolve a visitor id with model queries before their
+  // raw statement. Stub only that preselection; the SQL under test still runs
+  // against node:sqlite.
+  Object.defineProperty(prisma, 'client', {
+    configurable: true,
+    value: new Proxy(
+      {
+        session: {
+          findFirst: async ({ where }: any) => ({ id: where.id, visitorId: 'v1' }),
+        },
+        visitor: { findFirst: async () => null, findMany: async () => [] },
+      },
+      {
+        // Every other model read downstream of the session queries (payment
+        // summaries, visitor context) returns an empty result.
+        get: (target: any, key: string) =>
+          target[key] ??
+          new Proxy(
+            {},
+            {
+              get: () => async () => [],
+            },
+          ),
+      },
+    ),
+  });
+
   (prisma as any).rawQuery = async (sql: string, data: Record<string, any>, name?: string) => {
     const bound = bindQuery(sql, data, 'sqlite');
 
@@ -154,6 +184,9 @@ beforeAll(() => {
 
 afterAll(() => {
   process.env.DATABASE_URL = ORIGINAL_DATABASE_URL;
+  if (ORIGINAL_CLIENT_DESCRIPTOR) {
+    Object.defineProperty(prisma, 'client', ORIGINAL_CLIENT_DESCRIPTOR);
+  }
   (prisma as any).rawQuery = ORIGINAL_RAW_QUERY;
   db.close();
 });
@@ -234,6 +267,24 @@ describe('analytics queries compile and execute on the D1 schema', () => {
         ),
     ],
     ['getPerformanceStats', () => getPerformanceStats(WEBSITE_ID, filters)],
+    // The handler may omit `metric`; PostgreSQL defaults it to `lcp` and the
+    // D1 path must do the same instead of throwing "Unknown performance metric".
+    [
+      'getPerformance (default metric)',
+      () =>
+        getPerformance(WEBSITE_ID, { ...range, unit: 'day', timezone: 'UTC' } as never, filters),
+    ],
+    [
+      'getPerformanceMetrics (default metric)',
+      () =>
+        getPerformanceMetrics(
+          WEBSITE_ID,
+          { ...range, unit: 'day', timezone: 'UTC' } as never,
+          filters,
+          'url_path',
+          5,
+        ),
+    ],
     [
       'getPerformanceMetrics',
       () =>
@@ -311,6 +362,17 @@ describe('analytics queries compile and execute on the D1 schema', () => {
       () => getSessionExpandedMetrics(WEBSITE_ID, { type: 'browser' } as never, filters),
     ],
     ['getWebsiteSessionStats', () => getWebsiteSessionStats(WEBSITE_ID, filters)],
+    ['getWebsiteSessions', () => getWebsiteSessions(WEBSITE_ID, filters)],
+    ['getWebsiteSession', () => getWebsiteSession(WEBSITE_ID, 's1', 'UTC')],
+    [
+      'getPageviewMetrics entry',
+      () => getPageviewMetrics(WEBSITE_ID, { type: 'entry' } as never, filters),
+    ],
+    [
+      'getPageviewMetrics exit',
+      () => getPageviewMetrics(WEBSITE_ID, { type: 'exit' } as never, filters),
+    ],
+    ['getSessionData', () => getSessionData(WEBSITE_ID, 's1')],
     ['getWebsiteEventStats', () => getWebsiteEventStats(WEBSITE_ID, filters)],
     ['getRealtimeActivity', () => getRealtimeActivity(WEBSITE_ID, filters)],
   ];
@@ -325,31 +387,6 @@ describe('analytics queries compile and execute on the D1 schema', () => {
       const last = statements[statements.length - 1];
 
       expect(last).not.toMatch(/\bilike\b|::|date_trunc|to_char|\bany\(|\ball\(/i);
-    });
-  }
-});
-
-/**
- * The session list still uses `array_agg(... order by ...)`, an ordered-set
- * aggregate SQLite does not have (`getWebsiteSession`, the detail view, uses the
- * same construct). It is pinned here as a loud failure rather than deleted from
- * coverage: on D1 the endpoint returns an error naming the construct (never a
- * silently wrong list), and the next CF-3 slice replaces the aggregate with a
- * window-function CTE.
- */
-describe('unported session aggregates fail loudly instead of degrading', () => {
-  const gaps: [string, () => Promise<unknown>, RegExp][] = [
-    ['getWebsiteSessions', () => getWebsiteSessions(WEBSITE_ID, filters), /array_agg/],
-    [
-      'getPageviewMetrics entry/exit',
-      () => getPageviewMetrics(WEBSITE_ID, { type: 'entry' }, filters),
-      /DISTINCT ON/,
-    ],
-  ];
-
-  for (const [label, run, message] of gaps) {
-    test(label, async () => {
-      await expect(run()).rejects.toThrow(message);
     });
   }
 });

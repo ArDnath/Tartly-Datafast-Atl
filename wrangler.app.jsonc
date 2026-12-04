@@ -19,6 +19,15 @@
 
   "observability": { "enabled": true },
 
+  // Runtime configuration. Secrets are NOT here: they are uploaded with
+  // `wrangler secret put` and read from `process.env` at request time.
+  // `NEXTJS_ENV` selects the OpenNext env mode; the bundle's compiled env file
+  // is emptied by scripts/cf-app-postbuild.mjs so `.env` never ships.
+  "vars": {
+    "APP_URL": "https://revenuelens-app.ariyamandebnath-ad.workers.dev",
+    "NEXTJS_ENV": "production"
+  },
+
   // CPU: the Free plan caps every invocation at 10 ms (`cpuTime: 10,
   // outcome: "exceededCpu"` on /api/auth/register, 2026-12-04). Workers Paid
   // defaults to 30 s, which is what password hashing, Prisma's query compiler
@@ -84,14 +93,25 @@
     }
   ],
 
-  // Next.js ISR cache (required by open-next.config.ts) and session replay blobs.
+  // Next.js ISR cache and session replay blobs.
   "r2_buckets": [
     {
       "binding": "NEXT_INC_CACHE_R2_BUCKET",
       "bucket_name": "revenuelens-next-cache"
     },
     { "binding": "REPLAY", "bucket_name": "revenuelens-replay" }
-  ]
+  ],
+
+  // Replaces Redis for the website-config cache and collector rate limits.
+  // Created with: npx wrangler kv namespace create revenuelens-cache
+  "kv_namespaces": [{ "binding": "CACHE", "id": "48b5c54bec87421081a06b99ad524279" }],
+
+  // The five in-process `croner` jobs from src/features/system/cron, expressed
+  // as Cron Triggers (UTC). scripts/cf-app-postbuild.mjs adds the `scheduled`
+  // handler that maps each expression to /api/internal/cron?job=…
+  "triggers": {
+    "crons": ["* * * * *", "15 3 * * *", "30 3 * * *", "45 3 * * *", "0 4 * * *"]
+  }
 
   // Bindings that the app needs but are not wired yet (each is a CF-3..CF-4
   // task and is tracked in docs/architecture/CLOUDFLARE_MIGRATION.md §4):

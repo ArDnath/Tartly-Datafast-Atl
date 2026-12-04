@@ -37,7 +37,7 @@
  *
  * Runs as part of `pnpm cf:app:build`.
  */
-import { copyFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -49,8 +49,109 @@ const OUT_LOADER = join(OUT_DIR, 'prisma-query-compiler.mjs');
 const WORKER = join(OUT_DIR, 'worker.js');
 
 const MARKER = '// [cf-app-postbuild] prisma query compiler';
+const NEXT_ENV = join(OUT_DIR, 'cloudflare', 'next-env.mjs');
+const BUNDLED_DOTENV = join(OUT_DIR, 'server-functions', 'default', '.env');
+
+/**
+ * Strip the project's `.env*` values out of the Worker bundle.
+ *
+ * `opennextjs-cloudflare build` compiles every value it finds in `.env`,
+ * `.env.local`, `.env.production*` into `.open-next/cloudflare/next-env.mjs`,
+ * and the Worker's init copies those into `process.env`. That shipped local
+ * development secrets (database URL, APP_SECRET, payment provider keys) inside
+ * a deployed Worker, and it made `process.env.DATABASE_URL` look like a
+ * reachable PostgreSQL on a runtime that only has D1.
+ *
+ * Production values belong in `wrangler secret put` / `vars`; OpenNext copies
+ * the Cloudflare `env` object into `process.env` before consulting this file,
+ * so an empty map loses nothing. The check below fails the build if a secret
+ * ever slips back in.
+ */
+function sanitizeBundledEnv() {
+  const empty = ['production', 'development', 'test']
+    .map(mode => `export const ${mode} = {};\n`)
+    .join('');
+
+  if (existsSync(NEXT_ENV)) {
+    writeFileSync(NEXT_ENV, empty);
+    console.log('Emptied .open-next/cloudflare/next-env.mjs (secrets stay in wrangler).');
+  }
+
+  if (existsSync(BUNDLED_DOTENV)) {
+    rmSync(BUNDLED_DOTENV, { force: true });
+    console.log('Removed the copied .env from the server-function bundle.');
+  }
+
+  const remaining = existsSync(NEXT_ENV) ? readFileSync(NEXT_ENV, 'utf8') : '';
+  const forbidden = [
+    'DATABASE_URL',
+    'APP_SECRET',
+    'GOOGLE_CLIENT_SECRET',
+    'DODO_PAYMENTS_API_KEY',
+    'DODO_PAYMENTS_WEBHOOK_SECRET',
+    'REDIS_URL',
+  ].filter(name => remaining.includes(name));
+
+  if (forbidden.length > 0) {
+    throw new Error(`Worker bundle still contains secrets: ${forbidden.join(', ')}`);
+  }
+}
+
+const SCHEDULED_MARKER = '// [cf-app-postbuild] cron triggers';
+
+/**
+ * Add a `scheduled` handler to the Worker's default export.
+ *
+ * The product's jobs are in-process `croner` tasks, which cannot exist in a
+ * Worker. `wrangler.app.jsonc` declares the same five schedules as Cron
+ * Triggers; this handler maps the fired cron expression to the job name and
+ * calls the authenticated `/api/internal/cron` route in the same Worker. Doing
+ * the work through a request keeps one code path: the job runs inside a normal
+ * request context with the D1/KV/R2 bindings installed.
+ */
+function injectScheduledHandler(worker) {
+  if (worker.includes(SCHEDULED_MARKER)) {
+    return worker;
+  }
+
+  const handler = [
+    `  ${SCHEDULED_MARKER}`,
+    '  async scheduled(controller, env, ctx) {',
+    '    const jobs = {',
+    "      '* * * * *': 'provider-webhook-cleanup',",
+    "      '15 3 * * *': 'auth-maintenance',",
+    "      '30 3 * * *': 'analytics-retention',",
+    "      '45 3 * * *': 'operational-data-retention',",
+    "      '0 4 * * *': 'usage-notices',",
+    '    };',
+    '    const job = jobs[controller.cron];',
+    '    if (!job) return;',
+    '    const base = env.APP_URL || "https://revenuelens-app.ariyamandebnath-ad.workers.dev";',
+    '    const response = await fetch(',
+    '      `${base}/api/internal/cron?job=${encodeURIComponent(job)}`,',
+    '      {',
+    '        method: "POST",',
+    '        headers: { authorization: `Bearer ${env.CRON_SECRET || ""}` },',
+    '      },',
+    '    );',
+    '    if (!response.ok) {',
+    '      console.error(`[cron] ${job} failed with ${response.status}`);',
+    '    }',
+    '  },',
+  ].join('\n');
+
+  const anchor = 'export default {';
+
+  if (!worker.includes(anchor)) {
+    throw new Error('Cannot find the Worker default export to add the scheduled handler.');
+  }
+
+  return worker.replace(anchor, `${anchor}\n${handler}`);
+}
 
 function main() {
+  sanitizeBundledEnv();
+
   try {
     statSync(SOURCE_WASM);
   } catch {
@@ -72,7 +173,9 @@ function main() {
     ].join('\n'),
   );
 
-  const worker = readFileSync(WORKER, 'utf8');
+  let worker = readFileSync(WORKER, 'utf8');
+  worker = injectScheduledHandler(worker);
+
   const hasFactory = worker.includes(MARKER);
   const hasRequireShim = worker.includes('__cfCreateRequire');
 

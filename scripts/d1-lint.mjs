@@ -57,18 +57,6 @@ const NEEDS_PORT = [
  * is checked separately (its SQL is not in this directory).
  */
 const KNOWN_GAPS = {
-  'src/features/analytics/server/queries/sql/sessions/getWebsiteSessions.ts': [
-    'array_agg',
-    'aggregate FILTER',
-    'jsonb aggregation',
-  ],
-  'src/features/analytics/server/queries/sql/sessions/getWebsiteSession.ts': [
-    'array_agg',
-    'aggregate FILTER',
-    'jsonb aggregation',
-  ],
-  'src/features/analytics/server/queries/sql/sessions/getSessionData.ts': ['DISTINCT ON'],
-  'src/features/analytics/server/queries/sql/pageviews/getPageviewMetrics.ts': ['DISTINCT ON'],
   // `re` / `nre` filter operators emit `~*`; SQLite has no regex engine, so the
   // translator throws. The route that offers those operators must reject them
   // on D1 with a clear message (tracked with the filter port).

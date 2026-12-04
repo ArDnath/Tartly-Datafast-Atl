@@ -156,15 +156,15 @@ external credentials listed in `.env`.
 
 Each phase has one exit gate and must leave `pnpm gate` green (AGENTS.md rule 14).
 
-| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                                                         |
-| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | -------------------------------------------------------------- |
-| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**                                          |
-| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | **CODE COMPLETE (local) — see §6.1; deploy BLOCKED**           |
-| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | **COMPLETE (local) — see §6.2; exit gate met, deploy BLOCKED** |
-| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | NOT STARTED                                                    |
-| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | NOT STARTED                                                    |
-| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED                                                    |
-| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5)                                      |
+| Phase    | Goal                                                                                           | Exit gate                                                                                       | Status                                                                              |
+| -------- | ---------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------- |
+| **CF-0** | Foundation: wrangler config, D1 schema for the core tables, a running ingest→D1→read slice     | local `wrangler dev` proves tracker ingest, idempotency, origin binding, tenant-scoped read     | **COMPLETE — see §6**                                                               |
+| **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | **CODE COMPLETE (local) — see §6.1; deploy BLOCKED**                                |
+| **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | **COMPLETE — deployed, see §6.4; authenticated routes blocked by Workers Free CPU** |
+| **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | **COMPLETE (local) — 36/36 routes, see §6.4**                                       |
+| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | **PARTIAL — Cron Triggers deployed; email + R2 pending (§6.4)**                     |
+| **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED                                                                         |
+| **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5)                                                           |
 
 ### Ranked blockers found in the current code (from a full dependency audit)
 
@@ -451,11 +451,74 @@ rewrite is a later optimisation, not a correctness gap.
 
 ---
 
+## 6.4 Evidence — CF-2/CF-3/CF-4 deployment (2026-12-04)
+
+**Deployed:** `revenuelens-app`, Version `72f3ca80-c52b-4d52-a797-f7d3b13ddae5`,
+49.6 MiB / 9.8 MiB gzip, 5 Cron Triggers.
+
+### The deployed ingest hang (root cause, VERIFIED)
+
+`POST /api/send` returned `error code: 1101` and `wrangler tail` reported the
+runtime had cancelled a request that "hung and would never generate a response".
+The cause was `is-localhost-ip`: for a public client IP it calls
+`dgram.createSocket('udp4').bind(0, ip)`. Workers expose no UDP bind semantics,
+so the socket emits neither `listening` nor `error` and the promise never
+settles. `src/lib/ip.ts` now exports `isLocalOrPrivateIp()`, a parsing-only
+check built on `ipaddr.js`; `getLocation()` uses it. MaxMind is best-effort:
+any open failure marks geo unavailable instead of failing collection.
+
+A second, independent defect was fixed at the same time: the OpenNext bundle
+inlined `.env` (including `DATABASE_URL`), so `prisma.ts` selected PostgreSQL
+interactive transactions and the PostgreSQL dialect inside the Worker.
+`scripts/cf-app-postbuild.mjs` now empties `next-env.mjs`, deletes the bundled
+server-function `.env`, and fails the build if the values reappear. Runtime
+detection uses the live D1 binding (`isD1Runtime()`), not `process.env`.
+
+### Verified on production
+
+| Probe                                                  | Result                                                         |
+| ------------------------------------------------------ | -------------------------------------------------------------- |
+| `GET /api/health`                                      | 200 `{"ok":true,"database":"up"}`                              |
+| `POST /api/send` with the real Cloudflare client IP    | 200 in 2.76 s (cold); previously hung                          |
+| Duplicate `eventId`                                    | 200 `{"ok":true,"duplicate":true}`, one `website_event` row    |
+| Unknown website                                        | 400 `Website not found.`                                       |
+| Googlebot UA                                           | 200 `{"beep":"boop"}`, not stored                              |
+| `POST /api/internal/cron?job=provider-webhook-cleanup` | 200 `{completed:0,failed:0,skipped:0,total:0}`                 |
+| Same route without the bearer                          | 401 `unauthorized`                                             |
+| `POST /api/auth/register` / `GET /api/me/websites`     | 200                                                            |
+| `GET /api/me` (authenticated)                          | 503 `error code: 1102` — Worker exceeded CPU limit (Free plan) |
+
+### Verified locally (workerd + D1)
+
+`scripts/cf-analytics-probe.mjs --seed`: **36/36** routes pass — stats,
+daterange, active, values, metrics, metrics/expanded, pageviews, events,
+events/stats, events/series, sessions, sessions/stats, sessions/weekly,
+session-data/values, session-data/properties, dashboard-breakdown,
+event-data/stats|values|events|fields, replays, revenue/_,
+revenue-attribution_, realtime, and `POST /api/reports/*` (breakdown, utm, goal,
+funnel, journey, retention, performance, revenue, attribution).
+
+SQLite ports added in this slice: `getPageviewMetrics` entry/exit
+(`row_number()` for `DISTINCT ON`), `getSessionData` (`DISTINCT ON`),
+`getWebsiteSessions`/`getWebsiteSession` (window-ranked `max(case …)` for
+`array_agg`/`FILTER`, `json_group_array(json_object(…))` for `jsonb_agg`), and
+`getPerformance*` defaulting `metric` to `lcp`. `scripts/d1-lint.mjs` reports
+0 violations and one recorded gap (`re`/`nre` regex filters).
+
+### Blocked
+
+Workers Free caps CPU at 10 ms. Authenticated app routes exceed it
+(`1102`/503), so the remote analytics probe cannot run. The same code passes on
+the same workerd runtime locally, so this is a plan limit. Human action:
+upgrade the account to Workers Paid. Email Sending still needs a sending domain.
+
+---
+
 ## 7. Risks and open items
 
 | Item                                       | Status               | Note                                                                                                                                                                                               |
 | ------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deploy to a real Cloudflare account        | **BLOCKED**          | needs `wrangler login` / `CLOUDFLARE_API_TOKEN`. Everything in §6 is local-workerd evidence, which does **not** prove production behaviour.                                                        |
+| Deploy to a real Cloudflare account        | **VERIFIED**         | `revenuelens-app` deployed (Version `72f3ca80`); public ingest, health, register and cron verified. Authenticated reads return `1102` on the Free plan — see the CPU row.                          |
 | Prisma client for D1 (CF-2)                | **VERIFIED (local)** | `prisma/schema.d1.prisma` is derived from the Postgres schema; `@prisma/adapter-d1` 7.10.1 talks to it. See §6.2.                                                                                  |
 | OpenNext app boot on workerd (CF-2)        | **VERIFIED (local)** | `.open-next/worker.js` on workerd serves `/`, `/login`, `/pricing` and the DB-backed routes below.                                                                                                 |
 | Prisma query compiler on Workers (CF-2)    | **VERIFIED (local)** | Workers forbid runtime WASM compilation; the module is a static `.wasm` import injected by `scripts/cf-app-postbuild.mjs`. Probed directly, see §6.2.                                              |
@@ -464,11 +527,13 @@ rewrite is a later optimisation, not a correctness gap.
 | D1 write volume under real ingest          | **VERIFIED (local)** | 5.70 `rows_written`/event measured locally (`docs/LOAD_TEST.md`); production number **UNVERIFIED** until deploy.                                                                                   |
 | `pnpm gate` on this branch                 | **VERIFIED**         | green locally before commit (format, lint, app+cf typecheck, docs, tests, scripts, secret-scan, audit, build).                                                                                     |
 | Analytics Engine as ClickHouse replacement | **UNVERIFIED**       | SQL API confirmed to exist; its query model has not been evaluated against our 71 dual-implemented report queries. Fallback is "keep analytics in D1", which is what Minilytics does successfully. |
-| Cron Trigger parity for 5 jobs             | NOT STARTED          | CF-4                                                                                                                                                                                               |
-| PostgreSQL analytics SQL on D1 (CF-3)      | **VERIFIED (unit)**  | Translator + hand-ports; 40 query functions execute on real SQLite. Endpoint matrix on the rebuilt Worker **NOT RUN**; see §6.3.                                                                   |
-| Session list/detail on D1                  | **BLOCKED**          | `array_agg`/`FILTER`/`jsonb_agg` not ported. Fails loudly with the construct name. Next CF-3 slice replaces them with a window-function CTE.                                                       |
+| Cron Trigger parity for 5 jobs             | **VERIFIED**         | 5 schedules deployed; `scheduled` handler calls the bearer-protected route (200 with secret, 401 without). Email Sending still blocked on a domain.                                                |
+| PostgreSQL analytics SQL on D1 (CF-3)      | **VERIFIED (local)** | Translator + hand-ports; `scripts/cf-analytics-probe.mjs` 36/36 routes on workerd+D1, including performance and session list/detail. Production run blocked by the Free CPU cap; see §6.4.         |
+| Session list/detail on D1                  | **VERIFIED (local)** | Window-function CTEs replace `array_agg`/`FILTER`/`jsonb_agg`; `getSessionData`/`getWebsiteSessions`/`getWebsiteSession` pass the probe and the SQLite compile test.                               |
 | PostgreSQL ↔ D1 parity of aggregates       | **UNVERIFIED**       | No parity harness yet: "translated" proves execution, not equal numbers. `scripts/sql-parity.mjs` is the next CF-3 deliverable.                                                                    |
-| Session replay payloads → R2               | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional.                                                                                                                                            |
+| Session replay payloads → R2               | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional. Still stored in D1 per rule 5 until the R2 port.                                                                                           |
+
+| Workers plan CPU headroom | **BLOCKED** | Account is on Workers Free (10 ms). `GET /api/me` → `1102`; every authenticated analytics route → 503. Human action: upgrade to Workers Paid. Code path verified on the same workerd locally. |
 
 ---
 

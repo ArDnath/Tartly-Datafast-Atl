@@ -1,6 +1,7 @@
 import clickhouse from '@/lib/clickhouse';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import prisma from '@/lib/prisma';
+import { currentDialect, SQLITE } from '@/lib/sql-dialect';
 
 const FUNCTION_NAME = 'getSessionData';
 
@@ -31,6 +32,46 @@ export async function getSessionData(...args: [websiteId: string, profileId: str
 
 async function relationalQuery(websiteId: string, sessionId: string) {
   const { rawQuery } = prisma;
+
+  // SQLite has no `distinct on`: rank the rows inside each data key and keep
+  // the most recent one, which is exactly what the PostgreSQL statement does.
+  if (currentDialect() === SQLITE) {
+    return rawQuery(
+      `
+    select
+        ranked.website_id as "websiteId",
+        ranked.session_id as "sessionId",
+        ranked.data_key as "dataKey",
+        ranked.data_type as "dataType",
+        replace(ranked.string_value, '.0000', '') as "stringValue",
+        ranked.number_value as "numberValue",
+        ranked.date_value as "dateValue",
+        ranked.created_at as "createdAt"
+    from (
+      select
+        session_data.*,
+        row_number() over (partition by session_data.data_key order by session_data.created_at desc) as rn
+      from session_data
+      where session_data.website_id = {{websiteId::uuid}}
+        and session_data.session_id in (
+          select linked.session_id
+          from session selected
+          join session linked on linked.website_id = selected.website_id
+            and (
+              (selected.visitor_id is not null and linked.visitor_id = selected.visitor_id)
+              or (selected.visitor_id is null and linked.session_id = selected.session_id)
+            )
+          where selected.website_id = {{websiteId::uuid}}
+            and selected.session_id = {{sessionId::uuid}}
+        )
+    ) ranked
+    where ranked.rn = 1
+    order by ranked.data_key asc
+    `,
+      { websiteId, sessionId },
+      FUNCTION_NAME,
+    );
+  }
 
   return rawQuery(
     `
