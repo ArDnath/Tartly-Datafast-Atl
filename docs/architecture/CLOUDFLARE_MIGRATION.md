@@ -535,8 +535,10 @@ Verified on local workerd + local D1 + local R2:
 
 The production bucket has lifecycle rule `replay-retention` (prefix `replay/`,
 expire after 30 days), matching `replayRetentionDays` for Studio/Agency. That
-bounds objects orphaned when the retention job deletes rows. Production
-write/read is **UNVERIFIED** until the account leaves Workers Free.
+bounds objects orphaned when the retention job deletes rows. The Worker was
+redeployed with this code as Version `2819cd1a` (health, ingest and cron
+re-probed). Production replay write/read is **UNVERIFIED** until the account
+leaves Workers Free.
 
 ---
 
