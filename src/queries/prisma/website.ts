@@ -4,6 +4,7 @@ import { deleteClickHouseWebsiteData } from '@/lib/clickhouse-retention';
 import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
 import redis from '@/lib/redis';
+import { deleteReplayPayloads } from '@/lib/replay-storage';
 import type { QueryFilters } from '@/lib/types';
 import { enqueueWebsiteProviderWebhookCleanup } from './providerWebhookCleanup';
 
@@ -360,8 +361,21 @@ export async function resetWebsite(websiteId: string) {
       await redis.client.set(`website:${websiteId}`, data);
     }
 
+    await purgeReplayObjects(websiteId);
+
     return data;
   });
+}
+
+async function purgeReplayObjects(websiteId: string) {
+  try {
+    await deleteReplayPayloads(websiteId);
+  } catch (error) {
+    logger.error('website.replay_purge_failed', {
+      websiteId,
+      error: error instanceof Error ? error.message : String(error),
+    });
+  }
 }
 
 export async function deleteWebsite(websiteId: string) {
@@ -403,6 +417,8 @@ export async function deleteWebsite(websiteId: string) {
     if (redis.enabled) {
       await redis.client.del(`website:${websiteId}`);
     }
+
+    await purgeReplayObjects(websiteId);
 
     try {
       await deleteClickHouseWebsiteData(websiteId);

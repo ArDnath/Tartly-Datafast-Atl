@@ -5258,3 +5258,50 @@ Local workerd returned the same body in 0.34 s. Unit suite
 **Divergence recorded:** on Workers there is no DNS pinning; the platform
 flag is the private-address control. This is the only supported mechanism on
 workerd, and it is enforced below our code at connect time.
+
+## 2026-12-04 — CF-4: session replay payloads move to R2
+
+D1 caps a single value at 2 MB, but a replay chunk is up to 10 MB of JSON
+(`MAX_REPLAY_SERIALIZED_BYTES`), so the gzip payload cannot stay in
+`session_replay.events` on Workers.
+
+**Storage split.** When the `REPLAY` R2 binding is present, `saveRecording`
+writes the gzip bytes to `replay/<websiteId>/<sessionId>/<chunkIndex>.json.gz`
+and stores an empty BLOB in the D1 row. `getReplayChunks` reads the row, and
+when the payload is empty it fetches the object from R2. The website prefix is
+the purge unit. Off-Workers (Node, tests, the historical VPS path) nothing
+changes: the payload stays in the relational row.
+
+**Failure behaviour.** If the R2 write throws, the row keeps the payload and a
+warning is logged, so a chunk under the D1 cap still lands. If the reader finds
+neither the row payload nor the object it throws `replay_payload_missing`
+instead of returning an empty replay.
+
+**Purge.** `resetWebsite` and `deleteWebsite` call `deleteReplayPayloads`
+after the transaction commits; a failed purge is logged and does not fail the
+delete. The bucket also has a production lifecycle rule
+`replay-retention` on prefix `replay/`, expiring objects after 30 days, which
+matches the Studio/Agency replay retention in `src/lib/plans.ts` and bounds
+objects orphaned by the analytics retention job.
+
+### Proof (local workerd + local D1 + local R2)
+
+Seeded a Studio lifetime subscription, enabled replay on a website, sent one
+event to obtain a collector token, then `POST /api/record` with two rrweb
+events:
+
+- `POST /api/record` → 200 `{"ok":true}`
+- D1 `session_replay` row → `length(events) = 0`, `event_count = 2`
+- local R2 bucket `revenuelens-replay` → one blob written
+- `GET /api/websites/:id/replays/:sessionId` → 200 with both events (read from
+  R2), `chunkCount: 1`
+- `DELETE /api/websites/:id` → 200 `{"ok":true}`; R2 blobs drop to 0 and the
+  D1 replay row is gone
+
+Unit tests: `replay-storage.test.ts` 7 passed (key scoping, round-trip,
+pagination, no-binding fallback); `replays.test.ts` 6 passed (R2 write + empty
+row, row fallback, R2 failure fallback, R2 read, row read, missing payload).
+Typecheck green.
+
+**UNVERIFIED:** replay write/read against the deployed Worker. The account is
+still on Workers Free (10 ms CPU), so authenticated routes return `1102`.
