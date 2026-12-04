@@ -5323,3 +5323,15 @@ Replay write/read on the deployed Worker remains **UNVERIFIED**: the account is
 on Workers Free (10 ms CPU), so authenticated routes return `1102`. The same
 code path is proven on workerd locally (previous entry). The production R2
 bucket has the `replay-retention` lifecycle rule (prefix `replay/`, 30 days).
+
+## 2026-12-04 — CF-4 decision: KV cache stays provisioned but unwired
+
+The `CACHE` KV namespace is bound in `wrangler.app.jsonc`, but no code path
+reads it. `src/lib/redis.ts` only enables the cache when `REDIS_URL` exists;
+Workers has no Redis, so every read goes to D1.
+
+Wiring KV is deliberately deferred: KV is eventually consistent, and the
+current consumers (`getWebsite`, auth-session cache, logout, collector rate
+limit) are either tenant-isolation-sensitive or need atomic counters. D1 reads
+on the indexed paths are the measured baseline, and no latency problem has been
+recorded. Revisit only with a measured hot path; the binding is ready.

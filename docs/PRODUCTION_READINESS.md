@@ -30,31 +30,31 @@ Status vocabulary (used everywhere, no other words):
 Production ready means all seven release gates are **VERIFIED**. A green build
 is not a gate; it is a precondition.
 
-| Gate | Name              | Pass condition (evidence, not opinion)                                                                                                                                                                                                                             |
-| ---- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| R1   | Code and pipeline | `pnpm gate` green locally on the release revision; automated checks and deploy retired 2026-11-30 — the production environment was decided 2026-12-02 (Cloudflare Workers); **BLOCKED** until migration phase CF-2 deploys the app there and a deploy gate exists. |
-| R2   | Tenant isolation  | A live A/B probe shows 401/403/404 and zero data for every cross-workspace and cross-website attempt; leak register rows L1–L5 are VERIFIED.                                                                                                                       |
-| R3   | Data lifecycle    | Seeded old rows are actually deleted by the analytics retention job; account and website deletion purge every store; a restore from an off-host backup succeeds.                                                                                                   |
-| R4   | Money             | Real Dodo test-mode checkouts for each one-time lifetime plan and forward upgrade, signed webhook entitlement, add-on purchase/cancellation, portal visit, and replayed webhook are recorded; add-on cost proof is in `docs/PRICING_ECONOMICS.md`.                 |
-| R5   | Trust             | Verification, reset, invitation, usage, and dunning emails arrive from the verified domain; Google OAuth completes; legal pages are reviewed.                                                                                                                      |
-| R6   | Operations        | Alerts fire for downtime, disk, worker lag, cron failure, and failed deploy; an on-call contact and a rollback path exist and were exercised.                                                                                                                      |
-| R7   | Scale             | A deployed load test records p50/p95/p99, error rate, DB/queue saturation, and cost per million events; retention still runs under that load.                                                                                                                      |
+| Gate | Name              | Pass condition (evidence, not opinion)                                                                                                                                                                                                                     |
+| ---- | ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| R1   | Code and pipeline | `pnpm gate` green locally on the release revision; the app is deployed to Cloudflare Workers (CF-2, Version `2819cd1a`). CI was retired 2026-11-30, so there is no automated deploy gate yet; deploys are manual (`pnpm gate`, then `pnpm cf:app:deploy`). |
+| R2   | Tenant isolation  | A live A/B probe shows 401/403/404 and zero data for every cross-workspace and cross-website attempt; leak register rows L1–L5 are VERIFIED.                                                                                                               |
+| R3   | Data lifecycle    | Seeded old rows are actually deleted by the analytics retention job; account and website deletion purge every store; a restore from an off-host backup succeeds.                                                                                           |
+| R4   | Money             | Real Dodo test-mode checkouts for each one-time lifetime plan and forward upgrade, signed webhook entitlement, add-on purchase/cancellation, portal visit, and replayed webhook are recorded; add-on cost proof is in `docs/PRICING_ECONOMICS.md`.         |
+| R5   | Trust             | Verification, reset, invitation, usage, and dunning emails arrive from the verified domain; Google OAuth completes; legal pages are reviewed.                                                                                                              |
+| R6   | Operations        | Alerts fire for downtime, disk, worker lag, cron failure, and failed deploy; an on-call contact and a rollback path exist and were exercised.                                                                                                              |
+| R7   | Scale             | A deployed load test records p50/p95/p99, error rate, DB/queue saturation, and cost per million events; retention still runs under that load.                                                                                                              |
 
 ## 2. Phase plan
 
 Each phase has one exit gate. Work that does not move a gate does not belong in
 the phase.
 
-| Phase | Goal                             | Gate       | Owner               | Status                                                     |
-| ----- | -------------------------------- | ---------- | ------------------- | ---------------------------------------------------------- |
-| PR-0  | Truth, hygiene, green CI         | R1         | engineering         | COMPLETE — R1 VERIFIED + CF-0 deployed                     |
-| PR-1  | Isolation and data lifecycle     | R2, R3     | engineering + VPS   | COMPLETE — R2/R3 VERIFIED                                  |
-| PR-2  | Money path                       | R4         | human + engineering | BLOCKED (Dodo credentials/IP allowlist, add-on cost proof) |
-| PR-3  | Trust path                       | R5         | human + engineering | BLOCKED (Resend, Google, counsel)                          |
-| PR-4  | Operational floor                | R6         | engineering + human | NOT STARTED                                                |
-| PR-5  | Scale proof                      | R7         | human (load window) | BLOCKED                                                    |
-| PR-6  | Launch review                    | R1–R7      | owner               | NOT STARTED                                                |
-| PR-CF | Cloudflare migration (CF-0…CF-6) | R1, R6, R7 | engineering + owner | IN PROGRESS — CF-2 done, CF-3 partial (2026-12-03)         |
+| Phase | Goal                             | Gate       | Owner               | Status                                                                                                                 |
+| ----- | -------------------------------- | ---------- | ------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| PR-0  | Truth, hygiene, green CI         | R1         | engineering         | COMPLETE — R1 VERIFIED + CF-0 deployed                                                                                 |
+| PR-1  | Isolation and data lifecycle     | R2, R3     | engineering + VPS   | COMPLETE — R2/R3 VERIFIED                                                                                              |
+| PR-2  | Money path                       | R4         | human + engineering | BLOCKED (Dodo credentials/IP allowlist, add-on cost proof)                                                             |
+| PR-3  | Trust path                       | R5         | human + engineering | BLOCKED (Resend, Google, counsel)                                                                                      |
+| PR-4  | Operational floor                | R6         | engineering + human | NOT STARTED                                                                                                            |
+| PR-5  | Scale proof                      | R7         | human (load window) | BLOCKED                                                                                                                |
+| PR-6  | Launch review                    | R1–R7      | owner               | NOT STARTED                                                                                                            |
+| PR-CF | Cloudflare migration (CF-0…CF-6) | R1, R6, R7 | engineering + owner | IN PROGRESS — CF-2/CF-4 replay deployed; CF-3 36/36 local; authenticated production routes BLOCKED by Workers Free CPU |
 
 ### PR-0 — Truth, hygiene, green CI (gate R1)
 
