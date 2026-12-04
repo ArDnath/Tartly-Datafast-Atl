@@ -164,7 +164,7 @@ function visitorStatement(db: D1Database, event: IngestEvent) {
       event.websiteId,
       event.visitorToken,
       event.sessionId,
-      toIsoTimestamp(event.createdAt),
+      event.createdAt,
       event.firstTouch.source,
       event.firstTouch.medium,
       event.firstTouch.campaign,
@@ -175,7 +175,7 @@ function visitorStatement(db: D1Database, event: IngestEvent) {
       event.country,
       event.device,
       capture,
-      toIsoTimestamp(event.createdAt),
+      event.createdAt,
     );
 }
 
@@ -200,7 +200,7 @@ function sessionStatement(db: D1Database, event: IngestEvent) {
       event.country,
       event.region,
       event.city,
-      toIsoTimestamp(event.createdAt),
+      event.createdAt,
     );
 }
 
@@ -221,7 +221,7 @@ function eventStatement(db: D1Database, event: IngestEvent) {
       event.websiteId,
       event.sessionId,
       event.visitorId,
-      toIsoTimestamp(event.createdAt),
+      event.createdAt,
       event.urlPath,
       event.urlQuery,
       event.referrerPath,
@@ -295,12 +295,11 @@ export async function readStats(
   websiteId: string,
   since: number,
 ): Promise<StatsResponse> {
-  // The public signature stays in epoch milliseconds (that is what callers have),
-  // but the comparison is against stored ISO text. Because every timestamp in
-  // the database is written in the same fixed-width ISO-8601 shape, text
-  // ordering is chronological ordering and the `(website_id, created_at)`
-  // indexes stay usable.
-  const sinceIso = toIsoTimestamp(since);
+  // The public signature stays in epoch milliseconds (that is what callers have).
+  // created_at is stored as epoch-ms INTEGER in the D1 schema (cf/migrations/0001_core.sql).
+  // Compare directly against the stored epoch-ms value so the >= comparison works
+  // with SQLite's type affinity (INTEGER >= INTEGER, not INTEGER >= TEXT).
+  const sinceMs = since;
 
   const [totals, byDay, topPaths, firstTouch, lastTouch] = await db.batch([
     db
@@ -311,7 +310,7 @@ export async function readStats(
          FROM website_event
          WHERE website_id = ?1 AND created_at >= ?2`,
       )
-      .bind(websiteId, sinceIso),
+      .bind(websiteId, sinceMs),
     db
       .prepare(
         `SELECT substr(created_at, 1, 10) AS day, COUNT(*) AS events
@@ -320,7 +319,7 @@ export async function readStats(
          GROUP BY day
          ORDER BY day ASC`,
       )
-      .bind(websiteId, sinceIso),
+      .bind(websiteId, sinceMs),
     db
       .prepare(
         `SELECT url_path AS path, COUNT(*) AS events
@@ -330,7 +329,7 @@ export async function readStats(
          ORDER BY events DESC
          LIMIT 50`,
       )
-      .bind(websiteId, sinceIso),
+      .bind(websiteId, sinceMs),
     // First touch: the visitor row records the acquisition that created it.
     db
       .prepare(
@@ -341,7 +340,7 @@ export async function readStats(
          ORDER BY visitors DESC
          LIMIT 20`,
       )
-      .bind(websiteId, sinceIso),
+      .bind(websiteId, sinceMs),
     // Last touch: the newest event per session that carried acquisition data
     // (`utm_source` or a referrer domain). Sessions with no such event are
     // "direct". This mirrors the "last non-direct touch" rule in
@@ -365,7 +364,7 @@ export async function readStats(
          ORDER BY sessions DESC
          LIMIT 20`,
       )
-      .bind(websiteId, sinceIso),
+      .bind(websiteId, sinceMs),
   ]);
 
   const totalRow = totals.results[0] as

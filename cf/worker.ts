@@ -301,7 +301,7 @@ async function ingest(request: Request, env: Env): Promise<Response> {
   // A public collector must not accept arbitrarily old or future events:
   // backdating distorts reports and can burn another tenant's usage window.
   const timestamp = typeof payload.timestamp === 'number' ? payload.timestamp : null;
-  const occurredAt = timestamp ? timestamp * 1000 : now;
+  const occurredAt = timestamp !== null ? timestamp * 1000 : now;
   if (occurredAt < now - MAX_EVENT_AGE_MS || occurredAt > now + MAX_EVENT_FUTURE_MS) {
     return json({ error: 'timestamp_out_of_range' }, 400, corsHeaders(request));
   }
