@@ -162,7 +162,7 @@ Each phase has one exit gate and must leave `pnpm gate` green (AGENTS.md rule 14
 | **CF-1** | Visitor identity, attribution columns, rate limiting at the edge, Queues buffering             | an event round-trips with first/last-touch attribution in D1                                    | **CODE COMPLETE (local) — see §6.1; deploy BLOCKED**                                |
 | **CF-2** | Full Next.js app on Workers via `@opennextjs/cloudflare`; Prisma → D1 for auth/tenancy/billing | `/api/health` + login + one dashboard page render on Workers with `main = .open-next/worker.js` | **COMPLETE — deployed, see §6.4; authenticated routes blocked by Workers Free CPU** |
 | **CF-3** | Analytics query layer: port `src/features/analytics/server/queries/sql/**` to D1, add rollups  | p95 dashboard query under target on a seeded dataset                                            | **COMPLETE (local) — 36/36 routes, see §6.4**                                       |
-| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | **PARTIAL — Cron Triggers deployed; email + R2 pending (§6.4)**                     |
+| **CF-4** | Cron Triggers replace `croner`; Email Sending replaces Resend; R2 for replay                   | all 5 jobs fire; a real email arrives                                                           | **PARTIAL — Cron Triggers + R2 replay done; email pending (§6.5)**                  |
 | **CF-5** | Backups to R2, alerting, load test (R7)                                                        | load test record in `docs/PRODUCTION_READINESS.md`                                              | NOT STARTED                                                                         |
 | **CF-6** | Launch review, close R1–R7                                                                     | owner sign-off                                                                                  | BLOCKED (needs CF-0…CF-5)                                                           |
 
@@ -515,6 +515,31 @@ upgrade the account to Workers Paid. Email Sending still needs a sending domain.
 
 ---
 
+## 6.5 Evidence — CF-4 session replay on R2 (2026-12-04)
+
+D1 caps one value at 2 MB; a replay chunk is up to 10 MB of JSON. With the
+`REPLAY` binding present, `saveRecording` writes the gzip payload to R2 under
+`replay/<websiteId>/<sessionId>/<chunkIndex>.json.gz` and stores an empty BLOB
+in `session_replay.events`. `getReplayChunks` reads the row and falls back to
+R2 when the payload is empty. Node keeps the old single-store behaviour.
+
+Verified on local workerd + local D1 + local R2:
+
+| Probe                                           | Result                                             |
+| ----------------------------------------------- | -------------------------------------------------- |
+| `POST /api/record` with a valid collector token | 200 `{"ok":true}`                                  |
+| `session_replay` row                            | `length(events) = 0`, `event_count = 2`            |
+| R2 bucket `revenuelens-replay`                  | one object under the website prefix                |
+| `GET /api/websites/:id/replays/:sessionId`      | 200 with both events, `chunkCount: 1`              |
+| `DELETE /api/websites/:id`                      | 200; R2 prefix empty (0 blobs), D1 replay row gone |
+
+The production bucket has lifecycle rule `replay-retention` (prefix `replay/`,
+expire after 30 days), matching `replayRetentionDays` for Studio/Agency. That
+bounds objects orphaned when the retention job deletes rows. Production
+write/read is **UNVERIFIED** until the account leaves Workers Free.
+
+---
+
 ## 7. Risks and open items
 
 | Item                                       | Status               | Note                                                                                                                                                                                               |
@@ -532,7 +557,7 @@ upgrade the account to Workers Paid. Email Sending still needs a sending domain.
 | PostgreSQL analytics SQL on D1 (CF-3)      | **VERIFIED (local)** | Translator + hand-ports; `scripts/cf-analytics-probe.mjs` 36/36 routes on workerd+D1, including performance and session list/detail. Production run blocked by the Free CPU cap; see §6.4.         |
 | Session list/detail on D1                  | **VERIFIED (local)** | Window-function CTEs replace `array_agg`/`FILTER`/`jsonb_agg`; `getSessionData`/`getWebsiteSessions`/`getWebsiteSession` pass the probe and the SQLite compile test.                               |
 | PostgreSQL ↔ D1 parity of aggregates       | **UNVERIFIED**       | No parity harness yet: "translated" proves execution, not equal numbers. `scripts/sql-parity.mjs` is the next CF-3 deliverable.                                                                    |
-| Session replay payloads → R2               | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional. Still stored in D1 per rule 5 until the R2 port.                                                                                           |
+| Session replay payloads → R2               | **VERIFIED (local)** | Gzip payload goes to `replay/<website>/<session>/<chunk>.json.gz`; the D1 row keeps metadata and an empty BLOB. Website delete purges the prefix; a 30-day lifecycle rule is live. See §6.5.       |
 | Outbound fetch on Workers (safe-fetch)     | **VERIFIED**         | Workers path uses platform `fetch`; pure URL/host/port checks plus `global_fetch_strictly_public`. No DNS pinning on workerd (no `node:dns`); Node keeps it. Preflight verified in production.     |
 | Workers plan CPU headroom                  | **BLOCKED**          | Account is on Workers Free (10 ms). `GET /api/me` → `1102`; every authenticated analytics route → 503. Human action: upgrade to Workers Paid. Code path verified on the same workerd locally.      |
 

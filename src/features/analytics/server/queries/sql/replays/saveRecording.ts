@@ -7,7 +7,9 @@ import clickhouse from '@/lib/clickhouse';
 import { uuid } from '@/lib/crypto';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import kafka from '@/lib/kafka';
+import { logger } from '@/lib/logger';
 import prisma from '@/lib/prisma';
+import { hasReplayObjectStore, putReplayPayload, replayObjectKey } from '@/lib/replay-storage';
 
 export interface SaveRecordingArgs {
   websiteId: string;
@@ -68,6 +70,17 @@ async function relationalQuery({
 
   const compressed = gzipSync(Buffer.from(serialized, 'utf-8'));
 
+  // D1's 2 MB value cap cannot hold a 10 MB chunk. With the REPLAY bucket bound
+  // the payload goes to R2 and the row stores an empty BLOB; the reader checks
+  // the row length and fetches from R2 when it is empty. If the R2 write fails
+  // we fall back to the row so a smaller chunk still lands.
+  const storedEvents = (await storeReplayPayload(
+    replayObjectKey(websiteId, sessionId, chunkIndex),
+    compressed,
+  ))
+    ? new Uint8Array(0)
+    : (compressed as any);
+
   return prisma.client.sessionReplay.upsert({
     where: {
       sessionId_chunkIndex: {
@@ -80,18 +93,33 @@ async function relationalQuery({
       websiteId,
       sessionId,
       chunkIndex,
-      events: compressed as any,
+      events: storedEvents,
       eventCount,
       startedAt,
       endedAt,
     },
     update: {
-      events: compressed as any,
+      events: storedEvents,
       eventCount,
       startedAt,
       endedAt,
     },
   });
+}
+
+async function storeReplayPayload(key: string, bytes: Uint8Array): Promise<boolean> {
+  if (!hasReplayObjectStore()) return false;
+
+  try {
+    return await putReplayPayload(key, bytes);
+  } catch (error) {
+    logger.warn('replay.r2_write_failed', {
+      key,
+      error: error instanceof Error ? error.message : String(error),
+    });
+
+    return false;
+  }
 }
 
 async function clickhouseQuery({

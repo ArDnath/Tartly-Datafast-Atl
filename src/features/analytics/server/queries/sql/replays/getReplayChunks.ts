@@ -2,6 +2,7 @@ import { gunzipSync } from 'node:zlib';
 import clickhouse from '@/lib/clickhouse';
 import { CLICKHOUSE, PRISMA, runQuery } from '@/lib/db';
 import prisma from '@/lib/prisma';
+import { getReplayPayload, replayObjectKey } from '@/lib/replay-storage';
 
 const FUNCTION_NAME = 'getReplayChunks';
 
@@ -52,14 +53,27 @@ async function relationalQuery(websiteId: string, sessionId: string): Promise<Re
     FUNCTION_NAME,
   );
 
-  return chunks.map(chunk => ({
-    ...chunk,
-    events: JSON.parse(
-      gunzipSync(Buffer.from(chunk.events), { maxOutputLength: 20 * 1024 * 1024 }).toString(
-        'utf-8',
-      ),
-    ),
-  }));
+  return Promise.all(
+    chunks.map(async chunk => {
+      const stored = chunk.events ? Buffer.from(chunk.events) : null;
+      // An empty payload means the gzip bytes live in R2 (see saveRecording).
+      const payload =
+        stored && stored.length > 0
+          ? stored
+          : await getReplayPayload(replayObjectKey(websiteId, sessionId, chunk.chunkIndex));
+
+      if (!payload) {
+        throw new Error('replay_payload_missing');
+      }
+
+      return {
+        ...chunk,
+        events: JSON.parse(
+          gunzipSync(payload, { maxOutputLength: 20 * 1024 * 1024 }).toString('utf-8'),
+        ),
+      };
+    }),
+  );
 }
 
 async function clickhouseQuery(websiteId: string, sessionId: string): Promise<ReplayChunk[]> {

@@ -33,7 +33,27 @@ interface CloudflareContextLike {
   env?: Record<string, unknown>;
 }
 
+/**
+ * Structural stand-in for the R2 bucket methods we use. `arrayBuffer()` is the
+ * only read path replay needs; `list` is used to purge a tenant prefix.
+ */
+export interface R2Like {
+  put(
+    key: string,
+    value: ArrayBuffer | Uint8Array | string,
+    options?: Record<string, unknown>,
+  ): Promise<unknown>;
+  get(key: string): Promise<{ arrayBuffer(): Promise<ArrayBuffer> } | null>;
+  delete(key: string): Promise<void>;
+  list?(options?: { prefix?: string; cursor?: string; limit?: number }): Promise<{
+    objects: Array<{ key: string }>;
+    truncated?: boolean;
+    cursor?: string;
+  }>;
+}
+
 let d1Binding: D1Like | null = null;
+const r2Bindings = new Map<string, R2Like>();
 
 /**
  * Key the generated D1 client reads to obtain an already-compiled query
@@ -91,6 +111,33 @@ export function isD1Runtime(): boolean {
   return getD1Binding() !== null;
 }
 
+/**
+ * The named R2 bucket from the current Cloudflare context, or null off-Workers.
+ *
+ * A missing binding is not cached, for the same request-context reason as the
+ * D1 binding. A found binding is cached per name.
+ */
+export function getR2Binding(name: string): R2Like | null {
+  const cached = r2Bindings.get(name);
+  if (cached) return cached;
+
+  try {
+    const { getCloudflareContext } = localRequire('@opennextjs/cloudflare') as {
+      getCloudflareContext: () => CloudflareContextLike;
+    };
+    const candidate = getCloudflareContext().env?.[name];
+
+    if (candidate && typeof (candidate as R2Like).get === 'function') {
+      r2Bindings.set(name, candidate as R2Like);
+      return candidate as R2Like;
+    }
+  } catch {
+    // No OpenNext runtime: replay payloads stay in the relational store.
+  }
+
+  return null;
+}
+
 /** Instantiate Prisma's official D1 adapter for a binding. */
 export function createD1Adapter(db: D1Like): unknown {
   const { PrismaD1 } = localRequire('@prisma/adapter-d1') as {
@@ -100,9 +147,10 @@ export function createD1Adapter(db: D1Like): unknown {
   return new PrismaD1(db);
 }
 
-/** Test-only: forget the cached binding. */
+/** Test-only: forget the cached bindings. */
 export function resetD1BindingForTests(): void {
   d1Binding = null;
+  r2Bindings.clear();
 }
 
 /**
