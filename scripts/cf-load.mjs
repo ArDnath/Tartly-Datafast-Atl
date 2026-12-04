@@ -45,6 +45,12 @@ const total = Number(value('--events', 500));
 const concurrency = Number(value('--concurrency', 10));
 const remote = has('--remote');
 const keep = has('--keep');
+// The app Worker (wrangler.app.jsonc) accepts legacy websites with no
+// workspace and answers 200; the CF-0 slice answers 202 and needs a workspace.
+const app = has('--app');
+const d1Name = app ? 'revenuelens-app' : 'revenuelens';
+const d1Config = app ? 'wrangler.app.jsonc' : 'wrangler.jsonc';
+const acceptedStatuses = app ? [200] : [202];
 
 if (!Number.isInteger(total) || total < 1 || !Number.isInteger(concurrency) || concurrency < 1) {
   console.error('--events and --concurrency must be positive integers.');
@@ -69,7 +75,17 @@ if (!appSecret) {
 const sha512 = value => createHash('sha512').update(value).digest('hex');
 
 function sql(statement) {
-  const d1Args = ['wrangler', 'd1', 'execute', 'revenuelens', '--json', '--command', statement];
+  const d1Args = [
+    'wrangler',
+    'd1',
+    'execute',
+    d1Name,
+    '--json',
+    '--config',
+    d1Config,
+    '--command',
+    statement,
+  ];
   if (remote) d1Args.push('--remote');
 
   const output = execFileSync('npx', d1Args, {
@@ -90,7 +106,7 @@ const apiKey = `tlv_${randomUUID().replace(/-/g, '')}`;
 
 sql(
   `INSERT INTO website (website_id, name, domain, workspace_id)
-   VALUES (${quote(websiteId)}, 'Load probe', ${quote(domain)}, ${quote(randomUUID())});
+   VALUES (${quote(websiteId)}, 'Load probe', ${quote(domain)}, ${app ? 'NULL' : quote(randomUUID())});
    INSERT INTO api_key (api_key_id, website_id, key_hash, name)
    VALUES (${quote(randomUUID())}, ${quote(websiteId)}, ${quote(sha512(apiKey + sha512(appSecret)))}, 'load');`,
 );
@@ -187,9 +203,11 @@ async function run() {
   const wallMs = performance.now() - startedAt;
 
   const latencies = results.filter(result => result.status > 0).map(result => result.latency);
-  const accepted = results.filter(result => result.status === 202).length;
+  const accepted = results.filter(result => acceptedStatuses.includes(result.status)).length;
   const rateLimited = results.filter(result => result.status === 429).length;
-  const errors = results.filter(result => result.status !== 202 && result.status !== 429).length;
+  const errors = results.filter(
+    result => !acceptedStatuses.includes(result.status) && result.status !== 429,
+  ).length;
 
   if (mode === 'queued') {
     const stored = await waitForRows(total);

@@ -5218,3 +5218,16 @@ apply to the app (200 vs 202, cookie vs legacy API-key auth).
 
 **Next:** upgrade the account to Workers Paid, re-run the remote analytics
 probe, then port replay to R2 / wire the KV cache and write `scripts/sql-parity.mjs`.
+
+## 2026-12-04 — R7 local ingest load on the app Worker
+
+`scripts/cf-load.mjs --app` now targets the app Worker (200 responses, legacy
+website with no workspace) and seeds/deletes its own rows.
+
+Run against the final OpenNext build on `wrangler dev` (local D1, direct mode):
+200 events, concurrency 10 — **200 accepted, 0 errors, 0 rate-limited**;
+wall 4.26 s, 47.0 req/s; p50 195.5 ms, p95 483.7 ms, p99 488.4 ms; stored
+`website_event` 200, `session` 20, `visitor` 50 (1.35 observable rows/event).
+`x-d1-rows-written` is only emitted by the CF-0 slice, so billed rows_written
+for the app path is **UNVERIFIED**; the table-row delta is the recorded number.
+Production load is **BLOCKED** by the Workers Free CPU cap (1102).
