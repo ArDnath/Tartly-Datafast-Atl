@@ -104,3 +104,23 @@ export function createD1Adapter(db: D1Like): unknown {
 export function resetD1BindingForTests(): void {
   d1Binding = null;
 }
+
+/**
+ * True inside a Cloudflare request context (Worker), false on Node/vitest.
+ *
+ * Used where a capability differs by runtime and there is no binding to test
+ * directly — for example outbound HTTP: the Node path pins a resolved address
+ * into the socket, while the Workers path uses the platform `fetch`, whose
+ * `global_fetch_strictly_public` flag blocks private addresses at connect time.
+ */
+export function isCloudflareRuntime(): boolean {
+  try {
+    const { getCloudflareContext } = localRequire('@opennextjs/cloudflare') as {
+      getCloudflareContext: () => CloudflareContextLike;
+    };
+
+    return Boolean(getCloudflareContext().env);
+  } catch {
+    return false;
+  }
+}

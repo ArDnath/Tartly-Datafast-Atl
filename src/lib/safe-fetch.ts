@@ -1,9 +1,8 @@
-import { lookup as dnsLookup } from 'node:dns/promises';
-import { request as httpRequest, type IncomingMessage, type RequestOptions } from 'node:http';
-import { request as httpsRequest } from 'node:https';
+import type { IncomingMessage, RequestOptions } from 'node:http';
 import { brotliDecompressSync, gunzipSync, inflateSync } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 import { BRAND } from '@/lib/brand';
+import { isCloudflareRuntime } from '@/lib/cloudflare-bindings';
 
 /**
  * SSRF-safe outbound HTTP for install preflight checks.
@@ -169,7 +168,11 @@ async function resolvePublicAddresses(
   let addresses: ResolvedAddress[];
 
   try {
-    addresses = await dnsLookup(hostname, { all: true, verbatim: true });
+    // Loaded lazily: the Workers path never resolves DNS itself (the platform
+    // blocks private addresses at connect time) and `node:dns` is not a
+    // supported client on workerd.
+    const { lookup } = await import('node:dns/promises');
+    addresses = await lookup(hostname, { all: true, verbatim: true });
   } catch {
     return 'dns-failure';
   }
@@ -246,6 +249,14 @@ async function validateUrl(
     return { ok: true, value: { url } };
   }
 
+  // Workers has no `node:dns` resolver. The pure checks above (scheme, port,
+  // credentials, blocked hostnames, IP literals) still run; private-address
+  // enforcement moves to the platform: the `global_fetch_strictly_public`
+  // compatibility flag refuses private addresses at connect time.
+  if (isCloudflareRuntime()) {
+    return { ok: true, value: { url } };
+  }
+
   const addresses = await resolvePublicAddresses(hostname);
 
   if (typeof addresses === 'string') {
@@ -310,11 +321,132 @@ function decodeBody(buffer: Buffer, contentEncoding: string | string[] | undefin
   return buffer.toString('utf8');
 }
 
-function requestOnce(
+async function requestOnce(
   url: URL,
   address: ResolvedAddress | undefined,
   options: SafeFetchOptions,
 ): Promise<RequestResult> {
+  if (isCloudflareRuntime()) {
+    return requestOnceWorker(url, options);
+  }
+
+  return requestOnceNode(url, address, options);
+}
+
+/**
+ * Workers path. The platform `fetch` is used with manual redirects; SSRF is
+ * enforced by `global_fetch_strictly_public` (private addresses are refused at
+ * connect time) plus the pure URL/port/hostname checks in `validateUrl`.
+ * `fetch` transparently decompresses the body, so no zlib step is needed.
+ */
+async function requestOnceWorker(url: URL, options: SafeFetchOptions): Promise<RequestResult> {
+  const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+  const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
+  const readBody = options.readBody !== false;
+  const stopAtHeadEnd = options.stopAtHeadEnd !== false;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  try {
+    const response = await fetch(url.href, {
+      method: 'GET',
+      redirect: 'manual',
+      headers: {
+        'user-agent': INSTALL_CHECK_USER_AGENT,
+        accept: 'text/html,application/xhtml+xml',
+        'accept-encoding': 'identity',
+      },
+      signal: controller.signal,
+    });
+
+    const headers: Record<string, string[]> = {};
+    response.headers.forEach((value, name) => {
+      const key = name.toLowerCase();
+      headers[key] = [...(headers[key] ?? []), value];
+    });
+
+    if (!readBody) {
+      await response.body?.cancel();
+      return {
+        ok: true,
+        response: { status: response.status, headers, body: '', truncated: false },
+      };
+    }
+
+    const reader = response.body?.getReader();
+    const chunks: Uint8Array[] = [];
+    const decoder = new TextDecoder();
+    let total = 0;
+    let truncated = false;
+    let stoppedAtHead = false;
+
+    while (reader) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      chunks.push(value);
+      total += value.byteLength;
+
+      if (total >= maxBodyBytes) {
+        truncated = true;
+        await reader.cancel();
+        break;
+      }
+
+      if (stopAtHeadEnd) {
+        const text = decoder.decode(value, { stream: true }).toLowerCase();
+        const headEnd = text.indexOf('</head>');
+
+        if (headEnd !== -1) {
+          stoppedAtHead = true;
+          await reader.cancel();
+          break;
+        }
+      }
+    }
+
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+
+    for (const chunk of chunks) {
+      bytes.set(chunk, offset);
+      offset += chunk.byteLength;
+    }
+
+    let body = decoder.decode(bytes.subarray(0, maxBodyBytes));
+
+    if (stoppedAtHead) {
+      const headEnd = body.toLowerCase().indexOf('</head>');
+
+      if (headEnd !== -1) {
+        body = body.slice(0, headEnd + '</head>'.length);
+      }
+    }
+
+    return {
+      ok: true,
+      response: { status: response.status, headers, body, truncated },
+    };
+  } catch {
+    return { ok: false, reason: controller.signal.aborted ? 'timeout' : 'network-error' };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function requestOnceNode(
+  url: URL,
+  address: ResolvedAddress | undefined,
+  options: SafeFetchOptions,
+): Promise<RequestResult> {
+  // Loaded lazily so the Workers bundle does not evaluate `node:http`/`node:https`
+  // at module scope; workerd has no Node client implementation.
+  const [{ request: httpRequest }, { request: httpsRequest }] = await Promise.all([
+    import('node:http'),
+    import('node:https'),
+  ]);
+
   return new Promise(resolve => {
     const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
     const maxBodyBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;

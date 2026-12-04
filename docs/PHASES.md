@@ -5231,3 +5231,30 @@ wall 4.26 s, 47.0 req/s; p50 195.5 ms, p95 483.7 ms, p99 488.4 ms; stored
 `x-d1-rows-written` is only emitted by the CF-0 slice, so billed rows_written
 for the app path is **UNVERIFIED**; the table-row delta is the recorded number.
 Production load is **BLOCKED** by the Workers Free CPU cap (1102).
+
+## 2026-12-04 — CF-2 fix: install preflight works on Workers
+
+The onboarding install preflight (`GET /api/websites/:id/onboarding/preflight`)
+returned `reachable:false / reason:"unreachable"` on the deployed Worker even
+for `https://example.com`. `src/lib/safe-fetch.ts` resolved the target with
+`node:dns/promises` before connecting; workerd has no DNS client, so every
+check failed at validation.
+
+The Node path is unchanged: it still resolves once, rejects any private
+address, and pins the validated address into the socket (anti-rebinding). On
+Workers the resolver step is skipped; the pure checks still run (scheme, port,
+credentials, blocked hostnames, IP literals), and private-address enforcement
+moves to the platform: `global_fetch_strictly_public` is already set in
+`wrangler.app.jsonc`, so the platform `fetch` refuses private destinations at
+connect time. Runtime selection is `isCloudflareRuntime()` (live OpenNext
+context), never `process.env`.
+
+**Verified on production** (Version `b42fe340`): register 200, onboarding
+website 200, `GET .../onboarding/preflight` 200 in 3.5 s with
+`{"reachable":true,"reason":"ok","host":{"id":"cloudflare","confidence":"high"}}`.
+Local workerd returned the same body in 0.34 s. Unit suite
+`src/lib/safe-fetch.test.ts` + preflight handler tests: 77 passed.
+
+**Divergence recorded:** on Workers there is no DNS pinning; the platform
+flag is the private-address control. This is the only supported mechanism on
+workerd, and it is enforced below our code at connect time.

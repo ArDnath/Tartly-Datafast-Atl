@@ -168,17 +168,17 @@ Each phase has one exit gate and must leave `pnpm gate` green (AGENTS.md rule 14
 
 ### Ranked blockers found in the current code (from a full dependency audit)
 
-| Rank | Blocker                                                                | Where                                                                                                               | Phase                                |
-| ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
-| 1    | `pg` opens TCP via `node:net`/`node:tls`                               | `src/lib/prisma.ts` → `@prisma/adapter-pg` → `pg`; 132 files import prisma, 386 model call sites, 116 raw-SQL sites | CF-2                                 |
-| 2    | `output: 'standalone'` Node server                                     | `next.config.ts:131`, `Dockerfile`, `scripts/start-docker.mjs`                                                      | CF-2                                 |
-| 3    | `croner` needs a resident process                                      | `src/instrumentation.ts`, `src/features/system/cron` (5 jobs)                                                       | CF-4                                 |
-| 4    | `node:crypto` idioms — `pbkdf2Sync` (sync-blocking), `timingSafeEqual` | `src/lib/crypto.ts` + 9 webhook/auth files                                                                          | CF-2                                 |
-| 5    | `node:zlib` sync gzip on replay write/read                             | `saveRecording.ts`, `getReplayChunks.ts`                                                                            | CF-3                                 |
-| 6    | `node:fs`/`node:path` — dev email outbox, maxmind `.mmdb`              | `src/lib/email.ts`, `src/features/analytics/lib/detect.ts`                                                          | CF-4 / removed by `request.cf`       |
-| 7    | `node:http` DNS-pinned SSRF-safe fetch                                 | `src/lib/safe-fetch.ts` (4 call sites, onboarding preflight only)                                                   | CF-2 (N/A: fetch is fine on Workers) |
-| 8    | `Buffer` — 56 occurrences                                              | body reader, crypto, replay, webhook signatures                                                                     | CF-2 (`nodejs_compat` provides it)   |
-| 9    | `sharp` / default `next/image` optimizer                               | 3 tsx files, no `images` config                                                                                     | CF-2 (CF Images)                     |
+| Rank | Blocker                                                                | Where                                                                                                               | Phase                                            |
+| ---- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| 1    | `pg` opens TCP via `node:net`/`node:tls`                               | `src/lib/prisma.ts` → `@prisma/adapter-pg` → `pg`; 132 files import prisma, 386 model call sites, 116 raw-SQL sites | CF-2                                             |
+| 2    | `output: 'standalone'` Node server                                     | `next.config.ts:131`, `Dockerfile`, `scripts/start-docker.mjs`                                                      | CF-2                                             |
+| 3    | `croner` needs a resident process                                      | `src/instrumentation.ts`, `src/features/system/cron` (5 jobs)                                                       | CF-4                                             |
+| 4    | `node:crypto` idioms — `pbkdf2Sync` (sync-blocking), `timingSafeEqual` | `src/lib/crypto.ts` + 9 webhook/auth files                                                                          | CF-2                                             |
+| 5    | `node:zlib` sync gzip on replay write/read                             | `saveRecording.ts`, `getReplayChunks.ts`                                                                            | CF-3                                             |
+| 6    | `node:fs`/`node:path` — dev email outbox, maxmind `.mmdb`              | `src/lib/email.ts`, `src/features/analytics/lib/detect.ts`                                                          | CF-4 / removed by `request.cf`                   |
+| 7    | `node:dns`/`node:http` DNS-pinned SSRF-safe fetch                      | `src/lib/safe-fetch.ts` (4 call sites, onboarding preflight only)                                                   | CF-2 — Workers path uses platform `fetch` (§6.4) |
+| 8    | `Buffer` — 56 occurrences                                              | body reader, crypto, replay, webhook signatures                                                                     | CF-2 (`nodejs_compat` provides it)               |
+| 9    | `sharp` / default `next/image` optimizer                               | 3 tsx files, no `images` config                                                                                     | CF-2 (CF Images)                                 |
 
 **Already portable, verified:** `src/proxy.ts` (Next 16's Proxy convention —
 cookie-presence check only, no DB/crypto/env); all `cf-*` geo header handling;
@@ -486,6 +486,7 @@ detection uses the live D1 binding (`isD1Runtime()`), not `process.env`.
 | `POST /api/internal/cron?job=provider-webhook-cleanup` | 200 `{completed:0,failed:0,skipped:0,total:0}`                 |
 | Same route without the bearer                          | 401 `unauthorized`                                             |
 | `POST /api/auth/register` / `GET /api/me/websites`     | 200                                                            |
+| `GET /api/websites/:id/onboarding/preflight`           | 200 in 3.5 s, `reachable:true`, `host.id=cloudflare`           |
 | `GET /api/me` (authenticated)                          | 503 `error code: 1102` — Worker exceeded CPU limit (Free plan) |
 
 ### Verified locally (workerd + D1)
@@ -532,8 +533,8 @@ upgrade the account to Workers Paid. Email Sending still needs a sending domain.
 | Session list/detail on D1                  | **VERIFIED (local)** | Window-function CTEs replace `array_agg`/`FILTER`/`jsonb_agg`; `getSessionData`/`getWebsiteSessions`/`getWebsiteSession` pass the probe and the SQLite compile test.                               |
 | PostgreSQL ↔ D1 parity of aggregates       | **UNVERIFIED**       | No parity harness yet: "translated" proves execution, not equal numbers. `scripts/sql-parity.mjs` is the next CF-3 deliverable.                                                                    |
 | Session replay payloads → R2               | NOT STARTED          | D1's 2 MB value cap makes this mandatory, not optional. Still stored in D1 per rule 5 until the R2 port.                                                                                           |
-
-| Workers plan CPU headroom | **BLOCKED** | Account is on Workers Free (10 ms). `GET /api/me` → `1102`; every authenticated analytics route → 503. Human action: upgrade to Workers Paid. Code path verified on the same workerd locally. |
+| Outbound fetch on Workers (safe-fetch)     | **VERIFIED**         | Workers path uses platform `fetch`; pure URL/host/port checks plus `global_fetch_strictly_public`. No DNS pinning on workerd (no `node:dns`); Node keeps it. Preflight verified in production.     |
+| Workers plan CPU headroom                  | **BLOCKED**          | Account is on Workers Free (10 ms). `GET /api/me` → `1102`; every authenticated analytics route → 503. Human action: upgrade to Workers Paid. Code path verified on the same workerd locally.      |
 
 ---
 
