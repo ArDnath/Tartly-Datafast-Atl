@@ -5151,7 +5151,7 @@ push, or PR was made; the working tree still holds extensive unrelated changes.
 
 ## 2026-12-04 — CF-2/CF-3/CF-4: ingest hang fixed, D1 query ports, Cron Triggers
 
-Deployed Worker `revenuelens-app`, Version `72f3ca80-c52b-4d52-a797-f7d3b13ddae5`
+Deployed Worker `revenuelens-app`, Version `38fbee34-142f-4b91-8d1b-f61fe0f3ed79`
 (49.6 MiB / 9.8 MiB gzip, 5 Cron Triggers).
 
 **Root cause of the deployed `1101` / hung `POST /api/send` (VERIFIED).**

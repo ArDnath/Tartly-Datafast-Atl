@@ -453,7 +453,7 @@ rewrite is a later optimisation, not a correctness gap.
 
 ## 6.4 Evidence — CF-2/CF-3/CF-4 deployment (2026-12-04)
 
-**Deployed:** `revenuelens-app`, Version `72f3ca80-c52b-4d52-a797-f7d3b13ddae5`,
+**Deployed:** `revenuelens-app`, Version `38fbee34-142f-4b91-8d1b-f61fe0f3ed79`,
 49.6 MiB / 9.8 MiB gzip, 5 Cron Triggers.
 
 ### The deployed ingest hang (root cause, VERIFIED)
@@ -518,7 +518,7 @@ upgrade the account to Workers Paid. Email Sending still needs a sending domain.
 
 | Item                                       | Status               | Note                                                                                                                                                                                               |
 | ------------------------------------------ | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Deploy to a real Cloudflare account        | **VERIFIED**         | `revenuelens-app` deployed (Version `72f3ca80`); public ingest, health, register and cron verified. Authenticated reads return `1102` on the Free plan — see the CPU row.                          |
+| Deploy to a real Cloudflare account        | **VERIFIED**         | `revenuelens-app` deployed (Version `38fbee34`); public ingest, health, register and cron verified. Authenticated reads return `1102` on the Free plan — see the CPU row.                          |
 | Prisma client for D1 (CF-2)                | **VERIFIED (local)** | `prisma/schema.d1.prisma` is derived from the Postgres schema; `@prisma/adapter-d1` 7.10.1 talks to it. See §6.2.                                                                                  |
 | OpenNext app boot on workerd (CF-2)        | **VERIFIED (local)** | `.open-next/worker.js` on workerd serves `/`, `/login`, `/pricing` and the DB-backed routes below.                                                                                                 |
 | Prisma query compiler on Workers (CF-2)    | **VERIFIED (local)** | Workers forbid runtime WASM compilation; the module is a static `.wasm` import injected by `scripts/cf-app-postbuild.mjs`. Probed directly, see §6.2.                                              |
